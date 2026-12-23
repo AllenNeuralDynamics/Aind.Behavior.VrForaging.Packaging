@@ -20,7 +20,8 @@ classifiers = [
 readme = {file = "README.md", content-type = "text/markdown"}
 
 dependencies = [
-    "aind-behavior-vr-foraging[data] >= 1.2.5",
+    "aind-behavior-vr-foraging[data]>=1.5.0",
+    "contraqctor>=0.7.1,<0.8",
     "aind-behavior-curriculum>=0.0.42",
     "hdmf-zarr",
     "numpy>=2",
@@ -55,6 +56,9 @@ dev = [
     'ty',
     'boto3>=1.26',
 ]
+
+[tool.uv.sources]
+aind-behavior-vr-foraging = { git = "https://github.com/AllenNeuralDynamics/Aind.Behavior.VrForaging", subdirectory = "src/packages/aind_behavior_vr_foraging", rev = "9732834518a61c0555e6360fc2383f2698cff14c" }
 
 [tool.uv]
 default-groups = ['dev']
