@@ -21,20 +21,21 @@ Nothing is read yet; each stream is loaded the first time you ask for its data.
 
 ## Find a stream
 
-Streams are nested: a collection (such as `Behavior`) holds devices and logs, which hold streams.
-Walk down with `.at(...)`:
+Streams are nested: a collection (such as `behavior`) holds devices and logs, which hold streams.
+Walk down with attributes; each stream's attribute is its name in snake_case:
 
 ```python
-[stream.name for stream in ds.at("Behavior").data]
-# ['HarpBehavior', 'HarpManipulator', 'HarpTreadmill', ..., 'SoftwareEvents', 'Logs', 'InputSchemas']
+[stream.name for stream in ds.behavior]
+# ['HarpBehavior', 'HarpManipulator', 'HarpTreadmill', ..., 'SoftwareEvents', 'UpdaterEvents', ..., 'Logs']
 ```
 
+The session, rig and task files are in `ds.metadata`, not under `behavior`.
 To see a whole branch at once:
 
 ```python
-from contraqctor.contract.utils import print_data_stream_tree
+from contraqctor.contract import print_contract
 
-print(print_data_stream_tree(ds.at("Behavior").at("SoftwareEvents")))
+print_contract(ds.behavior.software_events)
 ```
 
 ## Read a stream
@@ -43,16 +44,24 @@ print(print_data_stream_tree(ds.at("Behavior").at("SoftwareEvents")))
 
 ```python
 # Raw treadmill encoder (what position and velocity are computed from)
-encoder = ds.at("Behavior").at("HarpTreadmill").at("SensorData").data
+encoder = ds.behavior.harp_treadmill.sensor_data.data
 
 # Lickometer state
-lick_state = ds.at("Behavior").at("HarpLickometer").at("LickState").data
+lick_state = ds.behavior.harp_lickometer.lick_state.data
 
 # One software event stream
-active_site = ds.at("Behavior").at("SoftwareEvents").at("ActiveSite").data
+active_site = ds.behavior.software_events.active_site.data
 
 # The task configuration used for the session
-task_logic = ds.at("Behavior").at("InputSchemas").at("TaskLogic").data
+task_logic = ds.metadata.task.data
+```
+
+Harp registers come with a `message_type` column (`"Read"`, `"Write"` or `"Event"`) and snake_case payload columns.
+A bit-mask register, such as `lick_state`, is one integer `value` column; test a flag with a bitwise operator:
+
+```python
+events = lick_state[lick_state["message_type"] == "Event"]
+lick0 = (events["value"] & 0b01) != 0  # lickometer channel 0
 ```
 
 === "Polars"
@@ -69,7 +78,7 @@ task_logic = ds.at("Behavior").at("InputSchemas").at("TaskLogic").data
     encoder.head()  # indexed by harp time
     ```
 
-Which streams exist depends on the session's data version (`ds.version`); older sessions may be missing some or name them differently.
+Which streams exist depends on the session's data version; `dataset` opens each session with the contract for its version (`ds.version`), and older sessions may be missing some streams or name them differently.
 
 ## Turn it into a table
 
@@ -87,8 +96,8 @@ class EncoderProcessor(AbstractProcessor):
     __output_name__ = "encoder"  # the table name and parquet file name
 
     def _compute(self) -> pd.DataFrame:
-        data = self.dataset.at("Behavior").at("HarpTreadmill").at("SensorData").data
-        return data[["Encoder"]]
+        data = self.dataset.behavior.harp_treadmill.sensor_data.data
+        return data[["encoder"]]
 
 
 tables = process_session(ds, "output/my_session", processors=[*create_processors(ds), EncoderProcessor(ds)])

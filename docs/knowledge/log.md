@@ -3,6 +3,18 @@
 Chronological history of changes to this knowledge bundle, newest first.
 Add an entry here whenever you add, remove, or materially revise a concept.
 
+## 2026-12-23 (contraqctor 0.7)
+
+* **Architecture**: [data-contract-and-versioning.md](architecture/data-contract-and-versioning.md)
+  describes the contraqctor 0.7 contract: typed attribute access
+  (`dataset.behavior.harp_treadmill.sensor_data.data`), the `metadata` slot
+  that holds the session, rig and task files, `message_type` with
+  `"Write"`/`"Event"` values, and bit-mask registers read as one integer
+  `value` column. `dataset_version` is now read with
+  `versions.infer_version`, since `dataset.version` is the contract's version.
+  `software_events` also collects the `UpdaterEvents` collection, which newer
+  contracts keep apart from `SoftwareEvents`. Output tables are unchanged.
+
 ## 2026-09-25 (aggregated tables sorted by `session_id`, bounded row groups)
 
 * **Architecture**: [batch.md](architecture/batch.md) gains a *File layout*
@@ -36,7 +48,7 @@ Add an entry here whenever you add, remove, or materially revise a concept.
 
 * **Schema**: `SessionMetadata` (`models.py`) gained three `Json[Any]` fields —
   `session`, `rig`, `task_logic` — carrying the contraqctor
-  `Behavior/InputSchemas/{Session,Rig,TaskLogic}` streams verbatim, so the full
+  session, rig and task-logic input streams verbatim, so the full
   raw config is discoverable straight from `session.parquet` without a second
   pass over the dataset (issue #63). Legacy (`< 1.0`) schema versions read
   these streams as plain dicts; current versions read `PydanticModel`s and

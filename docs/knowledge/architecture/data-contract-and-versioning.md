@@ -12,28 +12,37 @@ contract** and reason about **three distinct versions**.
 
 # The data contract
 
-A session is loaded as a `contraqctor.contract.Dataset`, obtained from
-`aind_behavior_vr_foraging.data_contract.dataset(path[, version=...])`. The
-dataset lazily exposes a tree of streams accessed with `.at(...)` / `[...]`
-and materialized with `.load()`:
+A session is loaded as a contraqctor (0.7) `Dataset`, obtained from
+`aind_behavior_vr_foraging.data_contract.dataset(path)`, which picks the
+contract class for the version recorded in the session's task logic file
+(`versions`, a `ContractVersions`). Processors are typed against the union of
+those classes (`_base.VrForagingDataset`). The dataset lazily exposes a tree of
+streams reached by typed attributes (the snake_case of each stream's name);
+`.data` loads a stream on first access:
 
 ```
-Dataset
-└── "Behavior"
-    ├── "SoftwareEvents"  → ActiveSite, ActivePatch, Block, GiveReward,
-    │                        PatchStateAtReward, WaitRewardOutcome, PatchState, ...
-    ├── "HarpBehavior"    → PwmStart (choice tone), OutputSet (water)
-    ├── "HarpOlfactometer"→ EndValveState (odor)
-    ├── "HarpTreadmill"   → SensorData (encoder), BrakeCurrentSetPoint (friction)
-    ├── "HarpLickometer"  → LickState
-    ├── "HarpSniffDetector"→ RawVoltage
-    ├── "OperationControl"→ IsStopped
-    └── "InputSchemas"    → Session, Rig, TaskLogic (raw config, read verbatim
-                             by SessionMetadataProcessor — see session.md)
+dataset
+├── metadata              → session, rig, task (raw config, read verbatim
+│                            by SessionMetadataProcessor — see session.md)
+└── behavior
+    ├── software_events   → active_site, active_patch, block, give_reward,
+    │                        patch_state_at_reward, wait_reward_outcome, patch_state, ...
+    ├── updater_events    → updater_* (also software events)
+    ├── harp_behavior     → pwm_start (choice tone), output_set (water)
+    ├── harp_olfactometer → end_valve_state (odor)
+    ├── harp_treadmill    → sensor_data (encoder), brake_current_set_point (friction)
+    ├── harp_lickometer   → lick_state
+    ├── harp_sniff_detector → raw_voltage
+    └── operation_control → is_stopped
 ```
 
-Harp streams carry a `MessageType` column (`WRITE` / `EVENT`); processors
-filter on it. Software-event payloads live in a `data` column (dicts, often
+Streams a contract version does not declare are reached by name instead
+(`software_events["Block"]`, which raises `KeyError`) in the legacy processors.
+
+Harp registers carry a `message_type` column (`"Write"` / `"Event"` / `"Read"`);
+processors filter on it. Payload columns are snake_case, and a bit-mask
+register is a single integer `value` column: flags are tested with bitwise
+operators (`_helper.bit_is_set` and the masks next to it). Software-event payloads live in a `data` column (dicts, often
 `pd.json_normalize`d). All streams are indexed by **harp time in seconds**,
 and every processor's output frame carries that index under the name
 `"timestamp"` — see [continuous-and-event-streams.md](continuous-and-event-streams.md#the-shared-index-convention)
@@ -50,7 +59,7 @@ else.
 |-------|--------|---------------|
 | `packaging_version` | `importlib.metadata.version("aind-behavior-vr-foraging-packaging")` | This library's version. |
 | `data_contract_version` | `aind_behavior_vr_foraging.__semver__` | Version of the schema library used to interpret the session. |
-| `dataset_version` | the session's `tasklogic_input.json`, via `dataset.version` | The schema version the data was actually recorded with. |
+| `dataset_version` | the session's task logic file, via `versions.infer_version` (else `dataset.version`, the contract's) | The schema version the data was actually recorded with. |
 
 `PackagingProvenance.build(dataset)` constructs one; the two `*_semver`
 properties (`dataset_semver`, `data_contract_semver`) parse the strings for

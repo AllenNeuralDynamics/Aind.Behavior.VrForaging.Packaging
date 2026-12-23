@@ -106,9 +106,9 @@ Nothing is read at this point, and no local files are needed:
 from aind_behavior_vr_foraging.data_contract import dataset
 
 ds = dataset(".", version=version)  # a placeholder root: we only want the paths inside it
-node = ds.at("Behavior").at("OperationControl").at("IsStopped")
+node = ds.behavior.operation_control.is_stopped
 
-stream = node.reader_params.path.as_posix()
+stream = node.resolved_path.as_posix()
 # 'behavior/OperationControl/IsStopped.csv'
 ```
 
@@ -126,8 +126,8 @@ stream = node.reader_params.path.as_posix()
     is_stopped = pd.read_csv(f"{asset}/{stream}", storage_options=OPTS, index_col="Seconds")
     ```
 
-Now the stream is chosen by its contract name (`Behavior` / `OperationControl` / `IsStopped`), not by a file path.
-The same lookup works for any stream; for example, change the last line of the navigation to `.at("HarpLickometer").at("LickState")` and the path follows.
+Now the stream is chosen by its contract name (`behavior.operation_control.is_stopped`), not by a file path.
+The same lookup works for any stream; for example, navigate to `ds.behavior.harp_lickometer` instead and the path follows.
 To browse the names, see [Raw streams](../processing/raw-streams.md#find-a-stream).
 
 !!! note "Why pass the version"
@@ -136,7 +136,7 @@ To browse the names, see [Raw streams](../processing/raw-streams.md#find-a-strea
     Passing the session's own `data_contract_version` makes the path match the files that session has.
 
 !!! tip "Not every stream is a CSV"
-    The contract also records how each file is read (`node.reader_params`): CSV, binary harp registers, JSON and so on.
+    The contract also records how each file is read (the stream's type and settings): CSV, binary harp registers, JSON and so on.
     Only the path is used here, so this pattern is simplest for CSV streams like the one above.
     Other file formats may not be easily streamed this way and may require copying the asset locally before reading.
 

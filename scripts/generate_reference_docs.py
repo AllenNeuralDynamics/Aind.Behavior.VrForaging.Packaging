@@ -15,7 +15,7 @@ import typing as t
 from pathlib import Path
 
 from aind_behavior_vr_foraging import __semver__
-from aind_behavior_vr_foraging.data_contract import dataset as contract_dataset
+from aind_behavior_vr_foraging.data_contract import versions
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
@@ -150,25 +150,21 @@ def processed_tables_page() -> str:
     return "\n".join(parts) + "\n"
 
 
-def _walk(node, path: tuple[str, ...] = ()):
-    """Yield ``(path, node)`` for every stream under *node* without loading any data."""
-    yield path, node
-    if node.is_collection and node.has_data:
-        for child in node.data:
-            yield from _walk(child, (*path, child.name))
+def _walk(node: dict, path: tuple[str, ...], folder: str = ""):
+    """Yield ``(path, file, node)`` for every stream under the description *node*.
 
-
-def _file_of(node) -> str:
-    params = node.reader_params
-    path = getattr(params, "path", None)
-    if path is None:
-        return ""
-    text = Path(str(path)).as_posix()
-    return text.replace("<RootPath>/", "")
+    *file* is the stream's location relative to the session root: each stream's ``path`` is
+    relative to its parent's.
+    """
+    file = "/".join(part for part in (folder, node.get("path") or "") if part)
+    yield path, file, node
+    for child in node.get("children") or []:
+        yield from _walk(child, (*path, child["name"]), file)
 
 
 def contract_page() -> str:
-    root = contract_dataset(Path("<RootPath>"), version=__semver__)
+    # Describes the contract class without a session, so nothing is read from disk.
+    root = versions.describe(__semver__)
     parts = [
         "# Raw data contract",
         "",
@@ -186,23 +182,24 @@ def contract_page() -> str:
         "Older sessions are loaded with the contract matching their dataset version, so some streams may be absent or differ.",
         "Paths are relative to the session root. A stream without a description is documented upstream.",
     ]
-    for child in root.data:
+    for child in [root["metadata"], *root["children"]]:
         parts += [
             "",
-            f"## {child.name}",
+            f"## {child['name']}",
             "",
-            child.description or "",
+            child["description"] or "",
             "",
             "| Stream | Type | File | Description |",
             "| --- | --- | --- | --- |",
         ]
-        for path, node in _walk(child, (child.name,)):
+        for path, file, node in _walk(child, (child["name"],)):
             if len(path) == 1:
                 continue
             indent = "&nbsp;&nbsp;&nbsp;&nbsp;" * (len(path) - 2)
             label = f"{indent}`{path[-1]}`"
-            file = f"`{_file_of(node)}`" if _file_of(node) else ""
-            parts.append(f"| {label} | {type(node).__name__} | {file} | {_cell(node.description or '')} |")
+            file_cell = f"`{file}`" if file else ""
+            stream_type = node["type"].rsplit(".", 1)[-1]
+            parts.append(f"| {label} | {stream_type} | {file_cell} | {_cell(node['description'] or '')} |")
     return "\n".join(parts) + "\n"
 
 

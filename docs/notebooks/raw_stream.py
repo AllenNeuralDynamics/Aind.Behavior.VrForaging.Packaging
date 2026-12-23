@@ -4,8 +4,11 @@
 #     "marimo>=0.25.2",
 #     "polars>=1.0",
 #     "matplotlib>=3.8",
-#     "aind-behavior-vr-foraging[data]>=1.2.5",
+#     "aind-behavior-vr-foraging[data]>=1.5.0",
 # ]
+#
+# [tool.uv.sources]
+# aind-behavior-vr-foraging = { git = "https://github.com/AllenNeuralDynamics/Aind.Behavior.VrForaging", subdirectory = "src/packages/aind_behavior_vr_foraging", rev = "9732834518a61c0555e6360fc2383f2698cff14c" }
 # ///
 
 import marimo
@@ -95,9 +98,9 @@ def _(mo):
 @app.cell
 def _(OPTS, asset, dataset, is_stopped, pl, version):
     ds = dataset(".", version=version)
-    node = ds.at("Behavior").at("OperationControl").at("IsStopped")
+    node = ds.behavior.operation_control.is_stopped
 
-    stream = node.reader_params.path.as_posix()
+    stream = node.resolved_path.as_posix()
 
     is_stopped_contract = pl.read_csv(f"{asset}/{stream}", storage_options=OPTS)
     assert is_stopped_contract.equals(is_stopped), "contract path read a different file"

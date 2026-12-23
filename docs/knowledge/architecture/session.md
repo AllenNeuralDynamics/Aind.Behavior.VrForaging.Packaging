@@ -35,13 +35,12 @@ position/velocity, site table, licks, sniffing, software events, and events.
 `SessionMetadataProcessor` (`output_name` `session`) is always first and takes
 no extra arguments. It emits the one-row-per-session table used for
 dataset-level filtering: `session_id` is the session directory's name, while
-`subject` and `date` come from the contraqctor `Behavior/InputSchemas/Session`
-stream. The stream's own `session_name` field is ignored — it is `null` on
+`subject` and `date` come from the contraqctor `metadata.session`
+file. The stream's own `session_name` field is ignored — it is `null` on
 pre-0.6 datasets and, where populated, formatted differently from the
 directory that every other layer keys on.
 
-It also carries the raw `Behavior/InputSchemas/{Session,Rig,TaskLogic}`
-streams **verbatim**, one JSON-text column each (`SessionMetadata.session`,
+It also carries the raw `metadata.{session,rig,task}` files **verbatim**, one JSON-text column each (`SessionMetadata.session`,
 `.rig`, `.task_logic` — pydantic `Json[Any]` fields), so the full session/rig/
 task-logic config is discoverable straight from `session.parquet` without a
 second pass over the dataset. Legacy (`< 1.0`) schema versions read these as
