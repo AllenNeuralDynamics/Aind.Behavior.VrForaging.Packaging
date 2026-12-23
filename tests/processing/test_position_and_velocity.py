@@ -20,14 +20,14 @@ _CALIBRATION = {"wheel_diameter": 1 / np.pi, "pulses_per_revolution": 1, "invert
 
 
 def _dataset(device: str, register: str, times: list[float], counts: list[int]) -> MagicMock:
-    data = pd.DataFrame({"Encoder": counts, "MessageType": "EVENT"}, index=pd.Index(times, name="Time"))
+    data = pd.DataFrame({"encoder": counts, "message_type": "Event"}, index=pd.Index(times, name="Time"))
     dataset = MagicMock()
-    dataset.at("Behavior").at(device).load().at(register).load().data = data
+    getattr(getattr(dataset.behavior, device), register).data = data
     return dataset
 
 
 def test_treadmill_duplicate_timestamp_keeps_last_sample() -> None:
-    dataset = _dataset("HarpTreadmill", "SensorData", [0.0, 1.0, 1.0, 2.0], [0, 1, 2, 4])
+    dataset = _dataset("harp_treadmill", "sensor_data", [0.0, 1.0, 1.0, 2.0], [0, 1, 2, 4])
     df = PositionAndVelocityProcessor.compute_position_and_velocity_from_treadmill(
         dataset, {"harp_treadmill": {"calibration": _CALIBRATION}}
     )
@@ -38,7 +38,7 @@ def test_treadmill_duplicate_timestamp_keeps_last_sample() -> None:
 
 
 def test_analog_duplicate_timestamp_sums_displacement() -> None:
-    dataset = _dataset("HarpBehavior", "AnalogData", [0.0, 1.0, 1.0, 2.0], [0, 1, 1, 2])
+    dataset = _dataset("harp_behavior", "analog_data", [0.0, 1.0, 1.0, 2.0], [0, 1, 1, 2])
     df = LegacyPositionAndVelocityProcessor.compute_position_and_velocity_from_analog_data(
         dataset, {"treadmill": {"settings": _CALIBRATION}}
     )

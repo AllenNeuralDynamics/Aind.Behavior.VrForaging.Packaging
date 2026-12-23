@@ -14,6 +14,7 @@ class _Cached(AbstractProcessor):
     def __init__(self) -> None:
         ds = MagicMock()
         ds.version = "0.6.0"
+        ds.resolved_path = "missing-session"  # no task file: the contract version stands in
         super().__init__(ds)
         self.calls = 0
 
@@ -29,6 +30,7 @@ class _Uncached(AbstractProcessor):
     def __init__(self) -> None:
         ds = MagicMock()
         ds.version = "0.6.0"
+        ds.resolved_path = "missing-session"  # no task file: the contract version stands in
         super().__init__(ds)
         self.calls = 0
 
@@ -41,6 +43,7 @@ class _Failing(AbstractProcessor):
     def __init__(self) -> None:
         ds = MagicMock()
         ds.version = "0.6.0"
+        ds.resolved_path = "missing-session"  # no task file: the contract version stands in
         super().__init__(ds)
         self.calls = 0
 

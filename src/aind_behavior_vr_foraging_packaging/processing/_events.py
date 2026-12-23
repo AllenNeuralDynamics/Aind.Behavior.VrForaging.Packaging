@@ -1,9 +1,8 @@
 import typing as t
 
-import contraqctor
 import pandas as pd
 
-from .._base import AbstractProcessor, cached_frame
+from .._base import AbstractProcessor, VrForagingDataset, cached_frame
 from ._helper import parse_manual_water_delivery
 
 
@@ -27,7 +26,7 @@ class EventsProcessor(AbstractProcessor):
 
     __output_name__ = "events"
 
-    _EVENT_SOURCES: t.ClassVar[list[tuple[str, t.Callable[[contraqctor.contract.Dataset], pd.DataFrame]]]] = [
+    _EVENT_SOURCES: t.ClassVar[list[tuple[str, t.Callable[[VrForagingDataset], pd.DataFrame]]]] = [
         ("ManualWaterDelivery", parse_manual_water_delivery),
     ]
 

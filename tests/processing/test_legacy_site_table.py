@@ -4,6 +4,8 @@ Pure-logic tests only — no contraqctor dataset required.
 Integration with a real legacy dataset is covered by tests/integration/datasets.yml.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
 from aind_behavior_vr_foraging_packaging._base import DatasetProcessorError
@@ -11,6 +13,24 @@ from aind_behavior_vr_foraging_packaging.processing._legacy_site_table import (
     _LEGACY_OLFACTOMETER_CHANNEL_COUNT,
     LegacySiteTableProcessor,
 )
+
+
+def _fake_dataset(streams: dict) -> SimpleNamespace:
+    """Dataset stub whose ``behavior.software_events`` holds *streams* (name -> frame).
+
+    Streams are reachable by name, raising ``KeyError`` for one the contract does not declare,
+    and ``active_patch`` also as an attribute, as on the real contract.
+    """
+
+    class _SoftwareEvents:
+        def __getitem__(self, name):
+            return SimpleNamespace(data=streams[name])
+
+        @property
+        def active_patch(self):
+            return self["ActivePatch"]
+
+    return SimpleNamespace(behavior=SimpleNamespace(software_events=_SoftwareEvents()))
 
 
 def _uninit_processor() -> LegacySiteTableProcessor:
@@ -75,41 +95,10 @@ class TestLegacyLoadBlocksFallback:
         patch_data = pd.DataFrame({"data": [{"label": "A"}, {"label": "B"}]}, index=[1.0, 2.0])
         block_data = pd.DataFrame({"data": [{}]}, index=[0.0])
 
-        class _FakeLoad:
-            def __init__(self, df):
-                self.data = df
-
-        class _FakeStream:
-            def __init__(self, df=None, *, raise_key=False):
-                self._df = df
-                self._raise = raise_key
-
-            def load(self):
-                if self._raise:
-                    raise KeyError("Block")
-                return _FakeLoad(self._df)
-
-        class _FakeSoftwareEvents:
-            def at(self, name):
-                if name == "Block":
-                    return _FakeStream(block_data, raise_key=not has_block_stream)
-                if name == "ActivePatch":
-                    return _FakeStream(patch_data)
-                raise KeyError(name)
-
-        class _FakeBehavior:
-            def at(self, name):
-                if name == "SoftwareEvents":
-                    return _FakeSoftwareEvents()
-                raise KeyError(name)
-
-        class _FakeDataset:
-            def at(self, name):
-                if name == "Behavior":
-                    return _FakeBehavior()
-                raise KeyError(name)
-
-        return _FakeDataset()
+        streams = {"ActivePatch": patch_data}
+        if has_block_stream:
+            streams["Block"] = block_data
+        return _fake_dataset(streams)
 
     def test_uses_block_stream_when_available(self):
         ds = self._make_fake_dataset(has_block_stream=True)
@@ -136,48 +125,14 @@ class TestLegacyPatchStateAtRewardTransitionRace:
     def _make_fake_dataset(self, *, amount, available, probability, active_patch):
         import pandas as pd
 
-        class _FakeLoad:
-            def __init__(self, df):
-                self.data = df
-
-        class _FakeStream:
-            def __init__(self, df):
-                self._df = df
-
-            def load(self):
-                return _FakeLoad(self._df)
-
-        class _RaisingStream:
-            def load(self):
-                raise KeyError("PatchStateAtReward")
-
-        class _FakeSoftwareEvents:
-            def at(self, name):
-                streams = {
-                    "PatchRewardAmount": amount,
-                    "PatchRewardAvailable": available,
-                    "PatchRewardProbability": probability,
-                    "ActivePatch": active_patch,
-                }
-                if name == "PatchStateAtReward":
-                    return _RaisingStream()
-                if name in streams:
-                    return _FakeStream(streams[name])
-                raise KeyError(name)
-
-        class _FakeBehavior:
-            def at(self, name):
-                if name == "SoftwareEvents":
-                    return _FakeSoftwareEvents()
-                raise KeyError(name)
-
-        class _FakeDataset:
-            def at(self, name):
-                if name == "Behavior":
-                    return _FakeBehavior()
-                raise KeyError(name)
-
-        return _FakeDataset(), pd
+        # No PatchStateAtReward: the split PatchReward* streams of pre-0.6.0 sessions.
+        streams = {
+            "PatchRewardAmount": amount,
+            "PatchRewardAvailable": available,
+            "PatchRewardProbability": probability,
+            "ActivePatch": active_patch,
+        }
+        return _fake_dataset(streams), pd
 
     def test_reward_slightly_before_active_patch_gets_new_patch_id(self):
         """Reward at t=10.000 (patch 0's own reading) logged 3ms before the ActivePatch
@@ -226,6 +181,7 @@ class TestLegacyVersionCheck:
 
         mock_ds = MagicMock()
         mock_ds.version = "0.6.0"
+        mock_ds.resolved_path = "missing-session"  # no task file: the contract version stands in
         with pytest.raises(DatasetProcessorError, match="LegacySiteTableProcessor only supports datasets"):
             LegacySiteTableProcessor(mock_ds)
 
@@ -234,5 +190,6 @@ class TestLegacyVersionCheck:
 
         mock_ds = MagicMock()
         mock_ds.version = "0.7.1"
+        mock_ds.resolved_path = "missing-session"  # no task file: the contract version stands in
         with pytest.raises(DatasetProcessorError, match="LegacySiteTableProcessor only supports datasets"):
             LegacySiteTableProcessor(mock_ds)

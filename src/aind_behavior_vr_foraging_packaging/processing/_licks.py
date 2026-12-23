@@ -1,11 +1,11 @@
 import logging
 import typing as ty
 
-import contraqctor.contract
 import numpy as np
 import pandas as pd
 
-from .._base import AbstractProcessor, cached_frame
+from .._base import AbstractProcessor, VrForagingDataset, cached_frame
+from ._helper import LICK_CHANNEL0, bit_is_set
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ class LicksProcessor(AbstractProcessor):
 
     __output_name__ = "licks"
 
-    def __init__(self, dataset: contraqctor.contract.Dataset, *, refractory_period_s: float | None = 0.01, **kwargs):
+    def __init__(self, dataset: VrForagingDataset, *, refractory_period_s: float | None = 0.01, **kwargs):
         super().__init__(dataset=dataset, **kwargs)
         self._refractory_period_s = refractory_period_s
 
@@ -56,7 +56,7 @@ class LicksProcessor(AbstractProcessor):
         )
         return nwb_file
 
-    def _compute_lick_state(self, dataset: contraqctor.contract.Dataset) -> pd.Series:
+    def _compute_lick_state(self, dataset: VrForagingDataset) -> pd.Series:
         """Load the lickometer state and compute the lick onset/offset series.
 
         Args:
@@ -68,12 +68,9 @@ class LicksProcessor(AbstractProcessor):
             (seconds), where ``True`` marks a lick onset and ``False`` a lick
             offset.
         """
-        data = ty.cast(
-            pd.DataFrame,
-            dataset.at("Behavior").at("HarpLickometer").load().at("LickState").load().data,
-        )
-        data = data[data["MessageType"] == "EVENT"]
-        return self._lick_onsets_from_state(data["Channel0"].astype(bool), self._refractory_period_s)
+        data = dataset.behavior.harp_lickometer.lick_state.data
+        data = data[data["message_type"] == "Event"]
+        return self._lick_onsets_from_state(bit_is_set(data, LICK_CHANNEL0), self._refractory_period_s)
 
     @staticmethod
     def _lick_onsets_from_state(lick_state: pd.Series, refractory_period_s: float | None) -> pd.Series:

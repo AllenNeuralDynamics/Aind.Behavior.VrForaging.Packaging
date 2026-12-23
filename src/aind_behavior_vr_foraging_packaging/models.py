@@ -94,7 +94,7 @@ class SessionMetadata(BaseModel):
         description="Session directory name (AIND naming convention); the join key for every other table.",
     )
     subject_id: str = Field(
-        description="Subject identifier, from the contraqctor Behavior/InputSchemas/Session stream.",
+        description="Subject identifier, from the contraqctor metadata.session file.",
     )
     date: datetime.datetime = Field(
         description=(

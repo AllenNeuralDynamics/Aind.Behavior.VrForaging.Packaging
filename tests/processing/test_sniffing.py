@@ -7,12 +7,12 @@ stubbed, so ``nwbize()`` exercises the real resample/band-pass path and the
 real pynwb ``TimeSeries`` validation.
 """
 
-import types
 import typing as ty
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
-from contraqctor.contract import Dataset, DataStream, DataStreamCollection
+from contraqctor.contract import Collection, Dataset, Reader
 
 from aind_behavior_vr_foraging_packaging.processing._sniffing import SniffingProcessor
 
@@ -21,23 +21,21 @@ SINE_FREQUENCY_HZ = 4.0  # inside the 0.2-20 Hz breathing band the processor kee
 DURATION_S = 5.0
 
 
-class _InMemoryStream(DataStream):
-    def _reader(self, params: pd.DataFrame) -> pd.DataFrame:
-        return params
+class _InMemoryStream(Reader[pd.DataFrame]):
+    frame: pd.DataFrame
+
+    def _read(self) -> pd.DataFrame:
+        return self.frame
 
 
-def _sine_dataset() -> Dataset:
+def _sine_dataset() -> ty.Any:
     """Dataset exposing ``Behavior::HarpSniffDetector::RawVoltage`` as a sine wave."""
     timestamps = np.arange(0.0, DURATION_S, 1.0 / SAMPLING_RATE_HZ)
     raw_voltage = pd.DataFrame(
-        {"RawVoltage": np.sin(2 * np.pi * SINE_FREQUENCY_HZ * timestamps), "MessageType": "EVENT"},
+        {"value": np.sin(2 * np.pi * SINE_FREQUENCY_HZ * timestamps), "message_type": "Event"},
         index=pd.Index(timestamps, name="timestamp"),
     )
-    sniff_detector = DataStreamCollection(
-        "HarpSniffDetector", [_InMemoryStream("RawVoltage", reader_params=raw_voltage)]
-    )
-    behavior = DataStreamCollection("Behavior", [sniff_detector])
-    return Dataset("SyntheticSniffDataset", version="0.6.0", data_streams=[behavior])
+    return _make_contract("0.6.0", _InMemoryStream(name="RawVoltage", frame=raw_voltage))
 
 
 def test_nwbize(nwb_file: ty.Any) -> None:
@@ -65,25 +63,22 @@ def test_nwbize(nwb_file: ty.Any) -> None:
 # ---------------------------------------------------------------------------
 
 
-class _MissingFileStream(DataStream):
+class _MissingFileStream(Reader[pd.DataFrame]):
     """A stream whose reader always raises ``FileNotFoundError``, simulating a
     session whose ``SniffDetector.harp/SniffDetector_32.bin`` file is absent."""
 
-    def _reader(self, params: ty.Any) -> pd.DataFrame:
+    def _read(self) -> pd.DataFrame:
         raise FileNotFoundError("SniffDetector_32.bin")
 
 
-def _missing_file_dataset() -> Dataset:
+def _missing_file_dataset() -> ty.Any:
     """Dataset where ``HarpSniffDetector`` is declared but its ``RawVoltage`` file is missing."""
-    sniff_detector = DataStreamCollection("HarpSniffDetector", [_MissingFileStream("RawVoltage", reader_params={})])
-    behavior = DataStreamCollection("Behavior", [sniff_detector])
-    return Dataset("SyntheticSniffDatasetMissingFile", version="0.6.0", data_streams=[behavior])
+    return _make_contract("0.6.0", _MissingFileStream(name="RawVoltage"))
 
 
-def _no_sniff_detector_dataset() -> Dataset:
+def _no_sniff_detector_dataset() -> ty.Any:
     """Dataset where ``HarpSniffDetector`` is not a declared node at all."""
-    behavior = DataStreamCollection("Behavior", [])
-    return Dataset("SyntheticSniffDatasetNoDetector", version="0.6.0", data_streams=[behavior])
+    return _make_contract("0.6.0")
 
 
 def test_compute_returns_empty_frame_when_file_missing() -> None:
@@ -138,35 +133,56 @@ def test_write_parquet_writes_file_when_sniff_detector_data_present(tmp_path: ty
 # ---------------------------------------------------------------------------
 
 
-class _ConstantStream(DataStream):
-    """A stream whose reader returns *reader_params* verbatim, whatever its type."""
-
-    def _reader(self, params: ty.Any) -> ty.Any:
-        return params
-
-
-class _UnreachableStream(DataStream):
+class _UnreachableStream(Reader[pd.DataFrame]):
     """A stream whose reader must never be called -- proves a shortcut skipped loading it."""
 
-    def _reader(self, params: ty.Any) -> pd.DataFrame:
+    def _read(self) -> pd.DataFrame:
         raise AssertionError(
             "HarpSniffDetector should not have been loaded: the rig-based shortcut should have short-circuited first."
         )
 
 
-def _dataset_with_rig(
-    *, dataset_version: str, harp_sniff_detector: ty.Any, sniff_detector_stream: DataStream
-) -> Dataset:
-    """Dataset exposing a stubbed ``InputSchemas::Rig`` alongside a ``HarpSniffDetector`` stream.
+class _RigFile:
+    """The ``metadata.rig`` file: ``.data`` is the rig model, or raises when the file is missing."""
 
-    ``harp_sniff_detector`` stands in for the rig's own field of the same name; a real
-    ``AindVrForagingRig`` isn't needed since the processor only reads that one attribute.
-    """
-    rig = types.SimpleNamespace(harp_sniff_detector=harp_sniff_detector)
-    input_schemas = DataStreamCollection("InputSchemas", [_ConstantStream("Rig", reader_params=rig)])
-    sniff_detector = DataStreamCollection("HarpSniffDetector", [sniff_detector_stream])
-    behavior = DataStreamCollection("Behavior", [sniff_detector, input_schemas])
-    return Dataset("SyntheticSniffDatasetWithRig", version=dataset_version, data_streams=[behavior])
+    def __init__(self, rig: ty.Any) -> None:
+        self._rig = rig
+
+    @property
+    def data(self) -> ty.Any:
+        if self._rig is None:
+            raise FileNotFoundError("rig_input.json")
+        return self._rig
+
+
+def _make_contract(
+    dataset_version: str,
+    stream: Reader[pd.DataFrame] | None = None,
+    rig: ty.Any = None,
+) -> ty.Any:
+    class SniffDetector(Collection):
+        raw_voltage = stream
+
+    class Behavior(Collection):
+        harp_sniff_detector = SniffDetector(name="HarpSniffDetector") if stream is not None else None
+
+    class SniffDataset(Dataset):
+        version = dataset_version
+        behavior = Behavior(name="Behavior")
+
+        @property
+        def metadata(self):
+            return SimpleNamespace(rig=_RigFile(rig))
+
+    return SniffDataset(".")
+
+
+def _dataset_with_rig(
+    *, dataset_version: str, harp_sniff_detector: ty.Any, sniff_detector_stream: Reader[pd.DataFrame]
+) -> ty.Any:
+    return _make_contract(
+        dataset_version, sniff_detector_stream, SimpleNamespace(harp_sniff_detector=harp_sniff_detector)
+    )
 
 
 def test_rig_shortcut_skips_load_for_v1_dataset_with_no_sniff_detector() -> None:
@@ -174,7 +190,7 @@ def test_rig_shortcut_skips_load_for_v1_dataset_with_no_sniff_detector() -> None
     dataset = _dataset_with_rig(
         dataset_version="1.2.1",
         harp_sniff_detector=None,
-        sniff_detector_stream=_UnreachableStream("RawVoltage", reader_params={}),
+        sniff_detector_stream=_UnreachableStream(name="RawVoltage"),
     )
     processor = SniffingProcessor(dataset)
 
@@ -188,13 +204,13 @@ def test_rig_shortcut_falls_through_when_rig_reports_sniff_detector_present() ->
     """A v1 rig that does declare a sniff detector still goes on to load the real signal."""
     timestamps = np.arange(0.0, DURATION_S, 1.0 / SAMPLING_RATE_HZ)
     raw_voltage = pd.DataFrame(
-        {"RawVoltage": np.sin(2 * np.pi * SINE_FREQUENCY_HZ * timestamps), "MessageType": "EVENT"},
+        {"value": np.sin(2 * np.pi * SINE_FREQUENCY_HZ * timestamps), "message_type": "Event"},
         index=pd.Index(timestamps, name="timestamp"),
     )
     dataset = _dataset_with_rig(
         dataset_version="1.2.1",
         harp_sniff_detector=object(),  # anything not None means "present"
-        sniff_detector_stream=_InMemoryStream("RawVoltage", reader_params=raw_voltage),
+        sniff_detector_stream=_InMemoryStream(name="RawVoltage", frame=raw_voltage),
     )
     processor = SniffingProcessor(dataset, resampling_frequency_hz=SAMPLING_RATE_HZ)
 
@@ -204,17 +220,13 @@ def test_rig_shortcut_falls_through_when_rig_reports_sniff_detector_present() ->
 
 
 def test_rig_shortcut_falls_through_when_rig_stream_is_absent() -> None:
-    """A v1 dataset with no declared Rig node just skips the shortcut, not the whole processor."""
+    """A v1 dataset whose rig file is missing just skips the shortcut, not the whole processor."""
     timestamps = np.arange(0.0, DURATION_S, 1.0 / SAMPLING_RATE_HZ)
     raw_voltage = pd.DataFrame(
-        {"RawVoltage": np.sin(2 * np.pi * SINE_FREQUENCY_HZ * timestamps), "MessageType": "EVENT"},
+        {"value": np.sin(2 * np.pi * SINE_FREQUENCY_HZ * timestamps), "message_type": "Event"},
         index=pd.Index(timestamps, name="timestamp"),
     )
-    sniff_detector = DataStreamCollection(
-        "HarpSniffDetector", [_InMemoryStream("RawVoltage", reader_params=raw_voltage)]
-    )
-    behavior = DataStreamCollection("Behavior", [sniff_detector])  # no InputSchemas/Rig at all
-    dataset = Dataset("SyntheticSniffDatasetNoRig", version="1.2.1", data_streams=[behavior])
+    dataset = _make_contract("1.2.1", _InMemoryStream(name="RawVoltage", frame=raw_voltage))
     processor = SniffingProcessor(dataset, resampling_frequency_hz=SAMPLING_RATE_HZ)
 
     df = processor.compute()
@@ -226,13 +238,13 @@ def test_rig_shortcut_is_scoped_to_v1_only() -> None:
     """A pre-v1 dataset's rig claim is ignored -- the real (present) stream is still used."""
     timestamps = np.arange(0.0, DURATION_S, 1.0 / SAMPLING_RATE_HZ)
     raw_voltage = pd.DataFrame(
-        {"RawVoltage": np.sin(2 * np.pi * SINE_FREQUENCY_HZ * timestamps), "MessageType": "EVENT"},
+        {"value": np.sin(2 * np.pi * SINE_FREQUENCY_HZ * timestamps), "message_type": "Event"},
         index=pd.Index(timestamps, name="timestamp"),
     )
     dataset = _dataset_with_rig(
         dataset_version="0.6.0",
         harp_sniff_detector=None,  # would trigger the shortcut on a v1 dataset -- must not here
-        sniff_detector_stream=_InMemoryStream("RawVoltage", reader_params=raw_voltage),
+        sniff_detector_stream=_InMemoryStream(name="RawVoltage", frame=raw_voltage),
     )
     processor = SniffingProcessor(dataset, resampling_frequency_hz=SAMPLING_RATE_HZ)
 

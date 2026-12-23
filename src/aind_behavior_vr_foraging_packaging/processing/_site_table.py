@@ -1,17 +1,18 @@
 import logging
 import typing as t
 
-import contraqctor
 import numpy as np
 import pandas as pd
 import semver
 from aind_behavior_vr_foraging.task_logic import OdorMixture
-from contraqctor.contract.json import PydanticModel
 from pydantic import BaseModel, TypeAdapter
 
-from .._base import AbstractProcessor, DatasetProcessorError, cached_frame
+from .._base import AbstractProcessor, CurrentVrForagingDataset, DatasetProcessorError, VrForagingDataset, cached_frame
 from ..models import Site
 from ._helper import (
+    END_VALVE0,
+    PWM_DO_BITS,
+    bit_is_set,
     get_closest_from_timestamp,
     parse_manual_water_delivery,
     parse_reward_metadata,
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 class SiteTableProcessor(AbstractProcessor):
     __output_name__ = "sites"
 
-    def __init__(self, dataset: contraqctor.contract.Dataset, *, strict_parsing: bool = False) -> None:
+    def __init__(self, dataset: VrForagingDataset, *, strict_parsing: bool = False) -> None:
         super().__init__(dataset, strict_parsing=strict_parsing)
 
         if self.provenance.dataset_semver != self.provenance.data_contract_semver:
@@ -35,9 +36,16 @@ class SiteTableProcessor(AbstractProcessor):
                 self.provenance.dataset_semver,
                 self.provenance.data_contract_semver,
             )
-        self.rig_configuration = self._ensure_json_not_pydantic(
-            self.dataset["Behavior"]["InputSchemas"]["Rig"].load().data
-        )
+        self.rig_configuration = self._ensure_json_not_pydantic(self.dataset.metadata.rig.data)
+
+    @property
+    def dataset(self) -> CurrentVrForagingDataset:
+        """The dataset, typed with the contracts this processor reads (0.6.0 and above).
+
+        :class:`~._legacy_site_table.LegacySiteTableProcessor` overrides the readers of the
+        streams older contracts do not declare.
+        """
+        return t.cast(CurrentVrForagingDataset, self._dataset)
 
     @staticmethod
     def _ensure_json_not_pydantic(d: t.Any) -> dict:
@@ -46,70 +54,61 @@ class SiteTableProcessor(AbstractProcessor):
         return d
 
     @staticmethod
-    def _parse_speaker_choice_feedback(dataset: contraqctor.contract.Dataset) -> pd.DataFrame:
-        speaker_choice = dataset.at("Behavior").at("HarpBehavior").load().at("PwmStart").load().data
-        speaker_choice = speaker_choice[(speaker_choice["MessageType"] == "WRITE") & (speaker_choice["PwmDO2"])]
+    def _parse_speaker_choice_feedback(dataset: CurrentVrForagingDataset) -> pd.DataFrame:
+        speaker_choice = dataset.behavior.harp_behavior.pwm_start.data
+        speaker_choice = speaker_choice[
+            (speaker_choice["message_type"] == "Write") & bit_is_set(speaker_choice, PWM_DO_BITS["PWM_DO2"])
+        ]
         return speaker_choice
 
     @staticmethod
-    def _parse_odor_onset(dataset: contraqctor.contract.Dataset) -> pd.Series:
-        odor_onset = dataset.at("Behavior").at("HarpOlfactometer").load().at("EndValveState").load().data
-        odor_onset = odor_onset[odor_onset["MessageType"] == "WRITE"]["EndValve0"]
+    def _parse_odor_onset(dataset: CurrentVrForagingDataset) -> pd.Series:
+        end_valve_state = dataset.behavior.harp_olfactometer.end_valve_state.data
+        odor_onset = bit_is_set(end_valve_state, END_VALVE0)[end_valve_state["message_type"] == "Write"]
         odor_onset = odor_onset[(odor_onset) & (~odor_onset.shift(1, fill_value=False))]
         return odor_onset
 
     @staticmethod
-    def _parse_continuous_patch_state(dataset: contraqctor.contract.Dataset) -> pd.DataFrame:
-        patches_state = dataset.at("Behavior").at("SoftwareEvents").at("PatchState").load().data
+    def _parse_continuous_patch_state(dataset: CurrentVrForagingDataset) -> pd.DataFrame:
+        patches_state = dataset.behavior.software_events.patch_state.data
         expanded = pd.json_normalize(patches_state["data"])
         expanded.index = patches_state.index
         patches_state = patches_state.join(expanded)
         return patches_state
 
-    def _parse_patch_state_at_reward(self, dataset: contraqctor.contract.Dataset) -> pd.DataFrame:
+    def _parse_patch_state_at_reward(self, dataset: CurrentVrForagingDataset) -> pd.DataFrame:
         if self.provenance.dataset_semver < semver.Version(major=0, minor=6, patch=0):
             raise DatasetProcessorError("PatchStateAtReward is only available in dataset version 0.6.0 and above")
         # TODO this is likely something we want to overload for 0.5.x to work.
-        patches_state_at_reward = dataset.at("Behavior").at("SoftwareEvents").at("PatchStateAtReward").load().data
+        patches_state_at_reward = dataset.behavior.software_events.patch_state_at_reward.data
         expanded = pd.json_normalize(patches_state_at_reward["data"])
         expanded.index = patches_state_at_reward.index
         patches_state_at_reward = patches_state_at_reward.join(expanded)
         return patches_state_at_reward
 
     @staticmethod
-    def _parse_wait_reward_outcome(dataset: contraqctor.contract.Dataset) -> pd.Series:
+    def _parse_wait_reward_outcome(dataset: CurrentVrForagingDataset) -> pd.DataFrame:
         try:
-            return dataset.at("Behavior").at("SoftwareEvents").at("WaitRewardOutcome").load().data
+            return dataset.behavior.software_events.wait_reward_outcome.data
         except FileNotFoundError:
-            return pd.Series(dtype=bool)
+            return pd.DataFrame(columns=["data"])
 
     @staticmethod
-    def _as_dict(d: contraqctor.contract.DataStream | PydanticModel | BaseModel | dict) -> dict:
-        if isinstance(d, (PydanticModel, contraqctor.contract.DataStream)):
-            d = t.cast(BaseModel | dict, d.data)
-        if isinstance(d, dict):
-            return d
-        if isinstance(d, BaseModel):
-            return d.model_dump()
-        else:
-            raise TypeError(f"Cannot convert type {type(d)} to dict")
+    def _parse_friction(dataset: CurrentVrForagingDataset) -> pd.Series:
+        d = dataset.behavior.harp_treadmill.brake_current_set_point.data
+        return d.loc[d["message_type"] == "Write", "value"]
 
     @staticmethod
-    def _parse_friction(dataset: contraqctor.contract.Dataset) -> pd.Series:
-        d = dataset.at("Behavior").at("HarpTreadmill").at("BrakeCurrentSetPoint").load().data
-        return d.loc[d["MessageType"] == "WRITE", "BrakeCurrentSetPoint"]
+    def _parse_is_stopped(dataset: CurrentVrForagingDataset) -> pd.DataFrame | None:
+        return dataset.behavior.operation_control.is_stopped.data
 
-    @staticmethod
-    def _parse_is_stopped(dataset: contraqctor.contract.Dataset) -> pd.DataFrame | None:
-        return dataset.at("Behavior").at("OperationControl").at("IsStopped").load().data
-
-    def _parse_velocity(self, dataset: contraqctor.contract.Dataset) -> pd.Series | None:
+    def _parse_velocity(self, dataset: CurrentVrForagingDataset) -> pd.Series | None:
         rig_config = self._ensure_json_not_pydantic(self.rig_configuration)
         return PositionAndVelocityProcessor.compute_position_and_velocity_from_treadmill(dataset, rig_config)[
             "velocity"
         ]
 
-    def _get_olfactometer_channel_count(self, dataset: contraqctor.contract.Dataset) -> int:
+    def _get_olfactometer_channel_count(self, dataset: CurrentVrForagingDataset) -> int:
         extra_olfs = getattr(self.rig_configuration, "harp_olfactometer_extension", None)
         n_extra_channels = 4 * len(extra_olfs) if extra_olfs is not None else 0
         return (
@@ -125,8 +124,8 @@ class SiteTableProcessor(AbstractProcessor):
         return TypeAdapter(OdorMixture).validate_python(odor_specification)
 
     @staticmethod
-    def _load_blocks(dataset: contraqctor.contract.Dataset) -> pd.DataFrame:
-        blocks = t.cast(pd.DataFrame, dataset.at("Behavior").at("SoftwareEvents").at("Block").load().data)
+    def _load_blocks(dataset: CurrentVrForagingDataset) -> pd.DataFrame:
+        blocks = dataset.behavior.software_events.block.data.copy()  # .data is cached: do not mutate it
         blocks["block_count"] = range(len(blocks))
         return blocks
 
@@ -206,8 +205,8 @@ class SiteTableProcessor(AbstractProcessor):
         Returns a DataFrame with merged information.
         """
         dataset = self.dataset
-        odor_sites = t.cast(pd.DataFrame, dataset.at("Behavior").at("SoftwareEvents").at("ActiveSite").load().data)
-        patches = t.cast(pd.DataFrame, dataset.at("Behavior").at("SoftwareEvents").at("ActivePatch").load().data)
+        odor_sites = dataset.behavior.software_events.active_site.data
+        patches = dataset.behavior.software_events.active_patch.data.copy()  # .data is cached: do not mutate it
         patches["patch_count"] = range(len(patches))
         blocks = self._load_blocks(dataset)
 

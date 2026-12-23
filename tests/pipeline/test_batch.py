@@ -44,9 +44,7 @@ def _mock_dataset(root: Path | None = None) -> MagicMock:
     ds = MagicMock()
     ds.version = "0.6.1"
     root = root or Path("raw") / "sess_A"
-    ds.at.return_value.at.return_value.at.return_value.reader_params.path = str(
-        root / "behavior" / "Logs" / "session_input.json"
-    )
+    ds.resolved_path = root
     return ds
 
 
@@ -323,14 +321,11 @@ def _dataset_for_session_processor(root: Path, *, trainer_state: dict | None = N
         "TaskLogic": {},
     }
 
-    def _at(name: str) -> MagicMock:
-        node = MagicMock()
-        node.reader_params.path = str(root / "behavior" / "Logs" / "session_input.json")
-        node.load.return_value.data = payloads[name]
-        return node
-
     ds = MagicMock()
-    ds.at.return_value.at.return_value.at.side_effect = _at
+    ds.resolved_path = root
+    ds.metadata.session.data = payloads["Session"]
+    ds.metadata.rig.data = payloads["Rig"]
+    ds.metadata.task.data = payloads["TaskLogic"]
     return ds
 
 
@@ -445,9 +440,10 @@ def test_aggregate_preserves_the_json_logical_type(tmp_path):
         out = sessions_dir / session_id
         out.mkdir(parents=True)
         ds = MagicMock()
-        node = ds.at.return_value.at.return_value.at.return_value
-        node.reader_params.path = str(tmp_path / session_id / "behavior" / "Logs" / "session_input.json")
-        node.load.return_value.data = {"subject": "sub1", "date": "2025-01-01T00:00:00Z"}
+        ds.resolved_path = tmp_path / session_id
+        ds.metadata.rig.data = {}
+        ds.metadata.task.data = {}
+        ds.metadata.session.data = {"subject": "sub1", "date": "2025-01-01T00:00:00Z"}
         SessionMetadataProcessor(ds).write_parquet(out)
         pd.DataFrame({"site": [1, 2, 3]}).to_parquet(out / "sites.parquet", index=False)
 
@@ -670,9 +666,10 @@ def test_sorted_small_row_groups_keep_the_json_logical_type(tmp_path, small_row_
         out = sessions_dir / dir_name
         out.mkdir(parents=True)
         ds = MagicMock()
-        node = ds.at.return_value.at.return_value.at.return_value
-        node.reader_params.path = str(tmp_path / session_id / "behavior" / "Logs" / "session_input.json")
-        node.load.return_value.data = {"subject": "sub1", "date": "2025-01-01T00:00:00Z"}
+        ds.resolved_path = tmp_path / session_id
+        ds.metadata.rig.data = {}
+        ds.metadata.task.data = {}
+        ds.metadata.session.data = {"subject": "sub1", "date": "2025-01-01T00:00:00Z"}
         SessionMetadataProcessor(ds).write_parquet(out)
 
     aggregate(sessions_dir, tmp_path)
@@ -694,9 +691,10 @@ def test_aggregate_assumes_utc_for_naive_session_dates(tmp_path):
         out = sessions_dir / session_id
         out.mkdir(parents=True)
         ds = MagicMock()
-        node = ds.at.return_value.at.return_value.at.return_value
-        node.reader_params.path = str(tmp_path / session_id / "behavior" / "Logs" / "session_input.json")
-        node.load.return_value.data = {"subject": "sub1", "date": date}
+        ds.resolved_path = tmp_path / session_id
+        ds.metadata.rig.data = {}
+        ds.metadata.task.data = {}
+        ds.metadata.session.data = {"subject": "sub1", "date": date}
         SessionMetadataProcessor(ds).write_parquet(out)
 
     # Each session keeps what it recorded; only the aggregate has to choose.

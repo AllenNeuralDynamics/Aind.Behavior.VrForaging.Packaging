@@ -1,12 +1,11 @@
 import logging
 import typing as ty
 
-import contraqctor.contract
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel
 
-from .._base import AbstractProcessor, cached_frame
+from .._base import AbstractProcessor, VrForagingDataset, cached_frame
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +22,7 @@ class PositionAndVelocityProcessor(AbstractProcessor):
 
     __output_name__ = "position_velocity"
 
-    def __init__(self, dataset: contraqctor.contract.Dataset, *, sampling_rate_hz: float | None = None, **kwargs):
+    def __init__(self, dataset: VrForagingDataset, *, sampling_rate_hz: float | None = None, **kwargs):
         super().__init__(dataset=dataset, **kwargs)
         self._sampling_rate_hz = sampling_rate_hz
 
@@ -63,12 +62,11 @@ class PositionAndVelocityProcessor(AbstractProcessor):
         return nwb_file
 
     def compute_position_and_velocity(
-        self, dataset: contraqctor.contract.Dataset, *, downsample_to_hz: float | None
+        self, dataset: VrForagingDataset, *, downsample_to_hz: float | None
     ) -> pd.DataFrame:
         """Computes position and velocity from treadmill encoder data"""
-        dataset.at("Behavior").at("InputSchemas").load_all()
 
-        rig_settings = dataset.at("Behavior").at("InputSchemas").at("Rig").load().data
+        rig_settings = dataset.metadata.rig.data
         rig_settings = rig_settings.model_dump() if isinstance(rig_settings, BaseModel) else rig_settings
 
         try:
@@ -94,7 +92,7 @@ class PositionAndVelocityProcessor(AbstractProcessor):
 
     @staticmethod
     def compute_position_and_velocity_from_treadmill(
-        dataset: contraqctor.contract.Dataset,
+        dataset: VrForagingDataset,
         rig_config: dict,
     ) -> pd.DataFrame:
         """Compute position and velocity from treadmill encoder data.
@@ -117,11 +115,8 @@ class PositionAndVelocityProcessor(AbstractProcessor):
         pulses_per_revolution: float = calibration["pulses_per_revolution"]
         invert_direction: bool = calibration["invert_direction"]
         converting_factor = wheel_diameter * np.pi / pulses_per_revolution * (-1 if invert_direction else 1)
-        treadmill_data = ty.cast(
-            pd.DataFrame,
-            dataset.at("Behavior").at("HarpTreadmill").load().at("SensorData").load().data,
-        )
-        encoder = treadmill_data.query("MessageType == 'EVENT'")["Encoder"].copy()
+        treadmill_data = dataset.behavior.harp_treadmill.sensor_data.data
+        encoder = treadmill_data.query("message_type == 'Event'")["encoder"].copy()
         # Encoder is an absolute count, so the last sample at a repeated timestamp is the current one.
         # Keeping duplicates would give dt == 0 and an infinite velocity.
         encoder = encoder[~encoder.index.duplicated(keep="last")]

@@ -1,5 +1,5 @@
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, PropertyMock
 
 import pandas as pd
 
@@ -17,6 +17,7 @@ def test_compute_returns_dataframe():
     proc = _Minimal.__new__(_Minimal)
     proc._dataset = _MM()
     proc._dataset.version = "0.6.0"
+    proc._dataset.resolved_path = "missing-session"  # no task file: the contract version stands in
     result = proc.compute()
     assert isinstance(result, pd.DataFrame)
     # provenance attrs are stamped automatically
@@ -66,6 +67,7 @@ def test_write_parquet_writes_a_readable_file(tmp_path):
     proc = _Minimal.__new__(_Minimal)
     proc._dataset = MagicMock()
     proc._dataset.version = "0.6.0"
+    proc._dataset.resolved_path = "missing-session"  # no task file: the contract version stands in
 
     proc.write_parquet(tmp_path)
 
@@ -78,6 +80,7 @@ def test_write_parquet_promotes_attrs_to_schema_metadata(tmp_path):
     proc = _Minimal.__new__(_Minimal)
     proc._dataset = MagicMock()
     proc._dataset.version = "0.6.0"
+    proc._dataset.resolved_path = "missing-session"  # no task file: the contract version stands in
 
     proc.write_parquet(tmp_path)
 
@@ -90,6 +93,7 @@ def test_write_parquet_filename_overrides_the_processor_name(tmp_path):
     proc = _Minimal.__new__(_Minimal)
     proc._dataset = MagicMock()
     proc._dataset.version = "0.6.0"
+    proc._dataset.resolved_path = "missing-session"  # no task file: the contract version stands in
 
     proc.write_parquet(tmp_path, filename="custom.parquet")
 
@@ -106,9 +110,10 @@ def test_write_parquet_override_replaces_the_default(tmp_path):
     from aind_behavior_vr_foraging_packaging.processing import SessionMetadataProcessor
 
     ds = MagicMock()
-    stream = ds.at.return_value.at.return_value.at.return_value
-    stream.reader_params.path = "/data/behavior_815103_2025-11-05_22-52-21/behavior/Logs/session_input.json"
-    stream.load.return_value.data = {"subject": "815103", "date": "2025-11-05T22:52:21Z"}
+    ds.resolved_path = "/data/behavior_815103_2025-11-05_22-52-21"
+    ds.metadata.session.data = {"subject": "815103", "date": "2025-11-05T22:52:21Z"}
+    ds.metadata.rig.data = {}
+    ds.metadata.task.data = {}
     ds.version = "1.0.0"
 
     proc = SessionMetadataProcessor(ds)
@@ -122,48 +127,21 @@ def test_write_parquet_override_replaces_the_default(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def _dataset_with_stream_path(path):
+def _dataset_with_root(path):
     ds = MagicMock()
-    ds.at.return_value.at.return_value.at.return_value.reader_params.path = path
+    if path is None:
+        # A root stream with no path: contraqctor raises instead of returning None.
+        type(ds).resolved_path = PropertyMock(side_effect=ValueError("no path"))
+    else:
+        ds.resolved_path = path
     return ds
 
 
-# Paths are written with forward slashes: pathlib reads those as separators on every
-# platform, while a `C:\...` literal is one opaque component off Windows.
-
-
-def test_session_root_from_standard_layout():
+def test_session_root_uses_dataset_path():
     from aind_behavior_vr_foraging_packaging._base import session_root
 
-    ds = _dataset_with_stream_path("/data/behavior_815103_2025-11-05_22-52-21/behavior/Logs/session_input.json")
+    ds = _dataset_with_root("/data/behavior_815103_2025-11-05_22-52-21")
     assert session_root(ds) == Path("/data/behavior_815103_2025-11-05_22-52-21")
-
-
-def test_session_root_anchors_on_behavior_not_depth():
-    """Found via the `behavior/` component, so nesting the log deeper still resolves
-    to the session root rather than to an inner directory."""
-    from aind_behavior_vr_foraging_packaging._base import session_root
-
-    ds = _dataset_with_stream_path("/data/my_session/behavior/Logs/nested/session_input.json")
-    assert session_root(ds).name == "my_session"
-
-
-def test_session_root_tolerates_a_root_named_like_the_anchor():
-    """`behavior_754559_...` is not `behavior`; the exact match must not eat it."""
-    from aind_behavior_vr_foraging_packaging._base import session_root
-
-    ds = _dataset_with_stream_path("/d/behavior_754559_2024-08-26_09-24-17/behavior/Logs/session_input.json")
-    assert session_root(ds).name == "behavior_754559_2024-08-26_09-24-17"
-
-
-def test_session_root_without_anchor_raises():
-    import pytest
-
-    from aind_behavior_vr_foraging_packaging._base import DatasetProcessorError, session_root
-
-    ds = _dataset_with_stream_path("/somewhere/else/session_input.json")
-    with pytest.raises(DatasetProcessorError, match="session root"):
-        session_root(ds)
 
 
 def test_session_root_without_a_path_raises():
@@ -172,4 +150,4 @@ def test_session_root_without_a_path_raises():
     from aind_behavior_vr_foraging_packaging._base import DatasetProcessorError, session_root
 
     with pytest.raises(DatasetProcessorError, match="source path"):
-        session_root(_dataset_with_stream_path(None))
+        session_root(_dataset_with_root(None))

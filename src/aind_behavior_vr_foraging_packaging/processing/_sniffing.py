@@ -2,14 +2,13 @@ import logging
 import typing as ty
 from pathlib import Path
 
-import contraqctor.contract
 import numpy as np
 import pandas as pd
 from pydantic import ValidationError
 from scipy.interpolate import interp1d
 from scipy.signal import butter, filtfilt
 
-from .._base import AbstractProcessor, cached_frame
+from .._base import AbstractProcessor, VrForagingDataset, cached_frame
 
 logger = logging.getLogger(__name__)
 
@@ -27,9 +26,7 @@ class SniffingProcessor(AbstractProcessor):
 
     __output_name__ = "sniffing"
 
-    def __init__(
-        self, dataset: contraqctor.contract.Dataset, *, resampling_frequency_hz: float | None = None, **kwargs
-    ):
+    def __init__(self, dataset: VrForagingDataset, *, resampling_frequency_hz: float | None = None, **kwargs):
         super().__init__(dataset=dataset, **kwargs)
         self._resampling_frequency_hz = resampling_frequency_hz
 
@@ -62,7 +59,7 @@ class SniffingProcessor(AbstractProcessor):
         if self.provenance.dataset_semver.major != 1:
             return False
         try:
-            rig = self._dataset.at("Behavior").at("InputSchemas").at("Rig").load().data
+            rig = self._dataset.metadata.rig.data
         except (KeyError, FileNotFoundError, ValidationError):
             return False
         return hasattr(rig, "harp_sniff_detector") and rig.harp_sniff_detector is None
@@ -116,7 +113,7 @@ class SniffingProcessor(AbstractProcessor):
             return
         super().write_parquet(output_dir, filename)
 
-    def compute_sniff_signal(self, dataset: contraqctor.contract.Dataset) -> tuple[pd.Series, float]:
+    def compute_sniff_signal(self, dataset: VrForagingDataset) -> tuple[pd.Series, float]:
         """Computes the filtered breathing/sniff signal from the sniff detector raw voltage.
 
         The raw voltage is resampled onto a uniform time grid and then passed
@@ -139,11 +136,13 @@ class SniffingProcessor(AbstractProcessor):
             FileNotFoundError: The node is declared but its data file is not
                 present on disk. Both are caught by :meth:`_compute`.
         """
-        raw = ty.cast(
-            pd.DataFrame,
-            dataset.at("Behavior").at("HarpSniffDetector").load().at("RawVoltage").load().data,
-        )
-        raw = raw[raw["MessageType"] == "EVENT"]["RawVoltage"]
+        try:
+            raw_voltage = dataset.behavior.harp_sniff_detector.raw_voltage
+        except AttributeError as e:
+            # An absent optional device has no registers.
+            raise FileNotFoundError("The dataset has no HarpSniffDetector RawVoltage register") from e
+        raw = raw_voltage.data
+        raw = raw[raw["message_type"] == "Event"]["value"]
 
         timestamps = np.asarray(raw.index.values, dtype=float)
         signal = np.asarray(raw.values, dtype=float)

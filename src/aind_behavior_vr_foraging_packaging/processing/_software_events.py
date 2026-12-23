@@ -34,6 +34,19 @@ class SoftwareEventsProcessor(AbstractProcessor):
 
     __output_name__ = "software_events"
 
+    def _event_streams(self) -> ty.Iterator[ty.Any]:
+        """Every stream of the ``SoftwareEvents`` and ``UpdaterEvents`` collections, loaded.
+
+        Contracts from 1.0 on keep the updater events in their own ``UpdaterEvents`` collection;
+        they are still software events. Contracts before 0.5 have no such collection.
+        """
+        behavior = self._dataset.behavior
+        for collection in (behavior.software_events, getattr(behavior, "updater_events", None)):
+            if collection is None:
+                continue
+            collection.load_all(strict=False)
+            yield from collection.walk()
+
     @cached_frame
     def _compute(self) -> pd.DataFrame:
         """Returns all software events sorted by timestamp.
@@ -45,12 +58,9 @@ class SoftwareEventsProcessor(AbstractProcessor):
         """
         import contraqctor.contract as _dc
 
-        sw_collection: ty.Any = self._dataset.at("Behavior").at("SoftwareEvents")
-        sw_collection.load_all(strict=False)
-
         frames: list[pd.DataFrame] = []
-        for stream in sw_collection.iter_all():
-            if stream.is_collection:
+        for stream in self._event_streams():
+            if stream.is_absent or stream.is_collection:
                 continue
             if stream.has_error:
                 if self._strict_parsing:
@@ -99,11 +109,8 @@ class SoftwareEventsProcessor(AbstractProcessor):
 
         from ..acquisition.helper import clean_dataframe_for_nwb
 
-        sw_collection: ty.Any = self._dataset.at("Behavior").at("SoftwareEvents")
-        sw_collection.load_all(strict=False)
-
-        for stream in sw_collection.iter_all():
-            if stream.is_collection:
+        for stream in self._event_streams():
+            if stream.is_absent or stream.is_collection:
                 continue
             if stream.has_error:
                 if self._strict_parsing:

@@ -2,11 +2,10 @@ import logging
 from pathlib import Path
 
 import aind_behavior_vr_foraging.data_contract
-import contraqctor.contract as data_contract
 from aind_nwb_utils.utils import create_base_nwb_file
 from hdmf_zarr import NWBZarrIO
 
-from .._base import AbstractProcessor
+from .._base import AbstractProcessor, VrForagingDataset
 from .._provenance import PackagingProvenance
 from .._pynwb_typing import NWBFile
 
@@ -18,7 +17,7 @@ class NwbSession:
         self,
         root_path: Path,
         *,
-        dataset: data_contract.Dataset | None = None,
+        dataset: VrForagingDataset | None = None,
         base_nwb_file: NWBFile | None = None,
     ) -> None:
         self._root_path = root_path
@@ -27,7 +26,7 @@ class NwbSession:
         self._nwb_file: NWBFile | None = None
 
     @property
-    def dataset(self) -> data_contract.Dataset:
+    def dataset(self) -> VrForagingDataset:
         return self._dataset
 
     @property

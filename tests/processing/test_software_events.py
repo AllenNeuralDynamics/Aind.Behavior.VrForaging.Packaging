@@ -26,6 +26,7 @@ def _make_sw_stream(name: str, rows: list[tuple[float, ty.Any]]) -> MagicMock:
     mock.name = name
     mock.is_collection = False
     mock.has_error = False
+    mock.is_absent = False
     mock.data = df
     mock.collect_errors.return_value = []
     return mock
@@ -36,14 +37,13 @@ def _make_processor(streams: list) -> SoftwareEventsProcessor:
     sw_collection = MagicMock()
     sw_collection.is_collection = True
     sw_collection.load_all.return_value = None
-    sw_collection.iter_all.return_value = iter(streams)
-
-    behavior = MagicMock()
-    behavior.at.return_value = sw_collection
+    sw_collection.walk.return_value = iter(streams)
 
     dataset = MagicMock()
-    dataset.at.return_value = behavior
+    dataset.behavior.software_events = sw_collection
+    dataset.behavior.updater_events = None  # contracts before 0.5 have no UpdaterEvents
     dataset.version = "0.6.0"  # required by AbstractProcessor.compute() for dataset_version
+    dataset.resolved_path = "missing-session"  # no task file: the contract version stands in
 
     proc = SoftwareEventsProcessor.__new__(SoftwareEventsProcessor)
     proc._dataset = dataset
