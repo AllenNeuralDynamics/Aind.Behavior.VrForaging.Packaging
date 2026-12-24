@@ -45,7 +45,7 @@ Sourced through the [contraqctor dataset](data-contract-and-versioning.md):
 - `Behavior/HarpOlfactometer/EndValveState` (odor onset)
 - `Behavior/HarpTreadmill/BrakeCurrentSetPoint` (friction) and encoder (velocity, via `PositionAndVelocityProcessor`)
 - `Behavior/OperationControl/IsStopped` (stops before choice)
-- `Behavior/InputSchemas/Rig` (rig configuration; olfactometer channel count)
+- `metadata.rig` (rig configuration; olfactometer channel count)
 
 # Alignment assumptions & error policy
 

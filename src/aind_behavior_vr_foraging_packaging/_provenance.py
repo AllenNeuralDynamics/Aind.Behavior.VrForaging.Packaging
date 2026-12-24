@@ -9,6 +9,7 @@ import importlib.metadata
 
 import aind_behavior_vr_foraging
 import semver
+from aind_behavior_vr_foraging.data_contract import versions
 from contraqctor.contract import Dataset
 from pydantic import BaseModel, ConfigDict
 
@@ -53,5 +54,18 @@ class PackagingProvenance(BaseModel):
         return cls(
             packaging_version=importlib.metadata.version(_PACKAGING_PKG),
             data_contract_version=aind_behavior_vr_foraging.__semver__,
-            dataset_version=str(dataset.version),
+            dataset_version=_session_version(dataset),
         )
+
+
+def _session_version(dataset: Dataset) -> str:
+    """Version the session records in its task logic file, else the version of its contract.
+
+    ``dataset.version`` is the version of the contract class that opened the session (for
+    example ``0.6.0`` for every 0.6.x session), not the session's own.
+    """
+    try:
+        root = dataset.resolved_path
+    except ValueError:
+        return str(dataset.version)
+    return versions.infer_version(root) or str(dataset.version)

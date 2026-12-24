@@ -21,7 +21,7 @@ Every stream and its file is listed in [Raw data contract](../reference/raw-data
 ## Find the asset
 
 The raw asset's location is the `raw_s3_location` column of `session.parquet`, read the same way as in [Load tables](load-tables.md#session-catalogue-and-sites).
-Read `data_contract_version` with it: it names the data version the session was acquired with, which the [contract path](#without-hard-coding-the-path) below needs.
+Read `dataset_version` with it, the version the session was acquired with, which the [contract path](#without-hard-coding-the-path) below uses to pick the matching contract. (`data_contract_version` is a different thing: the version of the data-contract library, `aind-behavior-vr-foraging`, that read the session when it was packaged.)
 (`source_s3_location` points at the *processed* asset, which holds the tables, not the raw files.)
 
 === "Polars"
@@ -36,12 +36,12 @@ Read `data_contract_version` with it: it names the data version the session was 
     row = (
         pl.scan_parquet(f"{ROOT}/session.parquet", storage_options=OPTS)
         .filter(pl.col("session_id") == SESSION_ID)
-        .select("raw_s3_location", "data_contract_version")
+        .select("raw_s3_location", "dataset_version")
         .collect()
         .row(0, named=True)
     )
     asset = row["raw_s3_location"]  # s3://aind-open-data/841312_2026-06-04_20-19-36
-    version = row["data_contract_version"]
+    version = row["dataset_version"]
     ```
 
 === "Pandas"
@@ -56,11 +56,11 @@ Read `data_contract_version` with it: it names the data version the session was 
     row = pd.read_parquet(
         f"{ROOT}/session.parquet",
         storage_options=OPTS,
-        columns=["raw_s3_location", "data_contract_version"],
+        columns=["raw_s3_location", "dataset_version"],
         filters=[("session_id", "==", SESSION_ID)],
     ).iloc[0]
     asset = row["raw_s3_location"]  # s3://aind-open-data/841312_2026-06-04_20-19-36
-    version = row["data_contract_version"]
+    version = row["dataset_version"]
     ```
 
 ## Hard-code a stream
@@ -106,9 +106,9 @@ Nothing is read at this point, and no local files are needed:
 from aind_behavior_vr_foraging.data_contract import dataset
 
 ds = dataset(".", version=version)  # a placeholder root: we only want the paths inside it
-node = ds.at("Behavior").at("OperationControl").at("IsStopped")
+node = ds.behavior.operation_control.is_stopped
 
-stream = node.reader_params.path.as_posix()
+stream = node.resolved_path.as_posix()
 # 'behavior/OperationControl/IsStopped.csv'
 ```
 
@@ -126,17 +126,17 @@ stream = node.reader_params.path.as_posix()
     is_stopped = pd.read_csv(f"{asset}/{stream}", storage_options=OPTS, index_col="Seconds")
     ```
 
-Now the stream is chosen by its contract name (`Behavior` / `OperationControl` / `IsStopped`), not by a file path.
-The same lookup works for any stream; for example, change the last line of the navigation to `.at("HarpLickometer").at("LickState")` and the path follows.
+Now the stream is chosen by its contract name (`behavior.operation_control.is_stopped`), not by a file path.
+The same lookup works for any stream; for example, navigate to `ds.behavior.harp_lickometer` instead and the path follows.
 To browse the names, see [Raw streams](../processing/raw-streams.md#find-a-stream).
 
 !!! note "Why pass the version"
     The contract is versioned: sessions acquired with an older data version can have different file names.
-    A placeholder root has no version to infer, so `dataset(".")` would silently use the installed package's contract.
-    Passing the session's own `data_contract_version` makes the path match the files that session has.
+    A placeholder root has no task file to infer the version from, so `dataset(".")` would silently use the latest contract.
+    Pass the session's own version, `dataset_version`; not `data_contract_version`, which is the version of the library that packaged the session.
 
 !!! tip "Not every stream is a CSV"
-    The contract also records how each file is read (`node.reader_params`): CSV, binary harp registers, JSON and so on.
+    The contract also records how each file is read (the stream's type and settings): CSV, binary harp registers, JSON and so on.
     Only the path is used here, so this pattern is simplest for CSV streams like the one above.
     Other file formats may not be easily streamed this way and may require copying the asset locally before reading.
 

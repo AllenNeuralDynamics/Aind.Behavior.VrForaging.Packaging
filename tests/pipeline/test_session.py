@@ -28,8 +28,7 @@ def _dataset_rooted_at(root) -> MagicMock:
     """Mock dataset whose Session stream path makes session_root() resolve to *root*."""
     ds = MagicMock()
     ds.version = "0.6.1"
-    stream = ds.at.return_value.at.return_value.at.return_value
-    stream.reader_params.path = str(root / "behavior" / "Logs" / "session_input.json")
+    ds.resolved_path = root
     return ds
 
 
@@ -365,6 +364,7 @@ def test_create_processors_passes_session_id_to_session_metadata():
 
     ds = MagicMock()
     ds.version = "0.6.1"
+    ds.resolved_path = "missing-session"  # no task file: the contract version stands in
     session_proc = create_processors(ds, session_id="my_session")[0]
     assert isinstance(session_proc, SessionMetadataProcessor)
     assert session_proc._session_id == "my_session"

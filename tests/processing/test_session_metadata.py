@@ -3,7 +3,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, PropertyMock
 
 import pytest
 from aind_behavior_services.session import Session
@@ -28,7 +28,7 @@ _ROOT_NAME = "behavior_815103_2025-11-05_22-52-21"
 #: Mirrors the real on-disk layout: <root>/behavior/Logs/session_input.json.
 #: Forward slashes: pathlib reads those as separators on every platform, while a
 #: ``C:\...`` literal is one opaque component off Windows.
-_STREAM_PATH = f"/data/{_ROOT_NAME}/behavior/Logs/session_input.json"
+_ROOT_PATH = f"/data/{_ROOT_NAME}"
 
 
 # ---------------------------------------------------------------------------
@@ -40,21 +40,26 @@ def _make_dataset(
     stream_data: dict | Session | None = None,
     *,
     error: Exception | None = None,
-    stream_path: str | None = _STREAM_PATH,
+    root_path: str | None = _ROOT_PATH,
 ) -> MagicMock:
-    """Return a mock dataset whose Behavior/InputSchemas/Session stream returns *stream_data*.
+    """Return a mock dataset whose ``metadata.session`` stream returns *stream_data*.
 
-    Pass *error* to make ``load()`` raise instead. *stream_path* is what
-    ``session_id`` is derived from; pass ``None`` to simulate a stream with no
+    Pass *error* to make reading ``.data`` raise instead. *root_path* is what
+    ``session_id`` is derived from; pass ``None`` to simulate a dataset with no
     on-disk source.
     """
     ds = MagicMock()
-    stream = ds.at.return_value.at.return_value.at.return_value
-    stream.reader_params.path = stream_path
-    if error is not None:
-        stream.load.side_effect = error
+    if root_path is None:
+        # A root stream with no path: contraqctor raises instead of returning None.
+        type(ds).resolved_path = PropertyMock(side_effect=ValueError("no path"))
     else:
-        stream.load.return_value.data = _VALID if stream_data is None else stream_data
+        ds.resolved_path = root_path
+    ds.metadata.rig.data = {}
+    ds.metadata.task.data = {}
+    if error is not None:
+        type(ds.metadata.session).data = PropertyMock(side_effect=error)
+    else:
+        ds.metadata.session.data = _VALID if stream_data is None else stream_data
     return ds
 
 
@@ -63,11 +68,11 @@ def _make_dataset_with_schemas(
     session: dict | Session | None = None,
     rig: dict | Session | None = None,
     task_logic: dict | Session | None = None,
-    stream_path: str | None = _STREAM_PATH,
+    root_path: str | None = _ROOT_PATH,
 ) -> MagicMock:
     """Return a mock dataset with distinct payloads for Session, Rig and TaskLogic.
 
-    Unlike :func:`_make_dataset`, each ``InputSchemas`` node gets its own payload,
+    Unlike :func:`_make_dataset`, each ``metadata`` file gets its own payload,
     so ``session``/``rig``/``task_logic`` can be asserted independently.
     """
     payloads = {
@@ -76,14 +81,11 @@ def _make_dataset_with_schemas(
         "TaskLogic": task_logic,
     }
 
-    def _at(name: str) -> MagicMock:
-        node = MagicMock()
-        node.reader_params.path = stream_path
-        node.load.return_value.data = payloads[name]
-        return node
-
     ds = MagicMock()
-    ds.at.return_value.at.return_value.at.side_effect = _at
+    ds.resolved_path = root_path
+    ds.metadata.session.data = payloads["Session"]
+    ds.metadata.rig.data = payloads["Rig"]
+    ds.metadata.task.data = payloads["TaskLogic"]
     return ds
 
 
@@ -112,18 +114,16 @@ def test_stream_session_name_is_ignored_whatever_it_says(payload):
     assert df["session_id"].iloc[0] == _ROOT_NAME
 
 
-def test_session_root_anchors_on_behavior_dir_not_depth():
-    """A log nested deeper under ``behavior/`` still resolves to the session root."""
-    df = SessionMetadataProcessor(
-        _make_dataset(stream_path="/data/my_session/behavior/Logs/nested/session_input.json")
-    )._compute()
+def test_session_id_uses_the_declared_root():
+    """The declared root supplies the ID independently of the metadata path."""
+    df = SessionMetadataProcessor(_make_dataset(root_path="/data/my_session"))._compute()
     assert df["session_id"].iloc[0] == "my_session"
 
 
 def test_explicit_session_id_overrides_directory_name():
     """An explicit session_id takes precedence over the session root's directory name."""
     df = SessionMetadataProcessor(
-        _make_dataset(stream_path="/data/vr_foraging_raw/behavior/session_input.json"),
+        _make_dataset(root_path="/data/vr_foraging_raw"),
         session_id="name_override",
     )._compute()
     assert df["session_id"].iloc[0] == "name_override"
@@ -141,20 +141,14 @@ def test_pydantic_model_normalised_to_dict():
 # ---------------------------------------------------------------------------
 
 
-def test_unrecoverable_root_raises():
-    proc = SessionMetadataProcessor(_make_dataset(stream_path="/somewhere/else/session_input.json"))
-    with pytest.raises(DatasetProcessorError, match="session root"):
-        proc._compute()
-
-
 def test_absent_stream_path_raises():
-    proc = SessionMetadataProcessor(_make_dataset(stream_path=None))
+    proc = SessionMetadataProcessor(_make_dataset(root_path=None))
     with pytest.raises(DatasetProcessorError, match="source path"):
         proc._compute()
 
 
 def test_unrecoverable_root_is_fatal_regardless_of_strict_parsing():
-    proc = SessionMetadataProcessor(_make_dataset(stream_path=None), strict_parsing=False)
+    proc = SessionMetadataProcessor(_make_dataset(root_path=None), strict_parsing=False)
     with pytest.raises(DatasetProcessorError):
         proc._compute()
 
@@ -319,15 +313,10 @@ def _session_dir(tmp_path, root_name: str = _ROOT_NAME):
     return d
 
 
-def _stream_path_under(session_dir) -> str:
-    """Mirror the real on-disk layout for a session dir created by :func:`_session_dir`."""
-    return str(session_dir / "behavior" / "Logs" / "session_input.json")
-
-
 def test_no_trainer_state_file_leaves_curriculum_fields_null(tmp_path):
     """The file is optional; its absence is not an error."""
     session_dir = _session_dir(tmp_path)
-    ds = _make_dataset(stream_path=_stream_path_under(session_dir))
+    ds = _make_dataset(root_path=session_dir)
 
     df = SessionMetadataProcessor(ds)._compute()
 
@@ -356,7 +345,7 @@ def test_trainer_state_fields_are_surfaced(tmp_path, caplog):
     session_dir = _session_dir(tmp_path)
     payload = _valid_trainer_state()
     (session_dir / "behavior" / "trainer_state.json").write_text(json.dumps(payload))
-    ds = _make_dataset(stream_path=_stream_path_under(session_dir))
+    ds = _make_dataset(root_path=session_dir)
 
     with caplog.at_level(logging.WARNING):
         df = SessionMetadataProcessor(ds)._compute()
@@ -378,7 +367,7 @@ def test_trainer_state_off_curriculum_has_null_curriculum_and_stage(tmp_path):
     payload = {"curriculum": None, "stage": None, "is_on_curriculum": False, "active_policies": None}
     session_dir = _session_dir(tmp_path)
     (session_dir / "behavior" / "trainer_state.json").write_text(json.dumps(payload))
-    ds = _make_dataset(stream_path=_stream_path_under(session_dir))
+    ds = _make_dataset(root_path=session_dir)
 
     df = SessionMetadataProcessor(ds)._compute()
 
@@ -397,7 +386,7 @@ def test_multiple_trainer_state_files_uses_the_most_recently_modified(tmp_path, 
     newer.write_text(json.dumps(_valid_trainer_state(curriculum_name="new")))
     os.utime(older, (1_000_000, 1_000_000))
     os.utime(newer, (2_000_000, 2_000_000))
-    ds = _make_dataset(stream_path=_stream_path_under(session_dir))
+    ds = _make_dataset(root_path=session_dir)
 
     with caplog.at_level(logging.WARNING):
         df = SessionMetadataProcessor(ds)._compute()
@@ -413,7 +402,7 @@ def test_trainer_state_schema_mismatch_falls_back_with_a_warning(tmp_path, caplo
     session_dir = _session_dir(tmp_path)
     payload = {"unexpected": "shape", "from": "some other schema version"}
     (session_dir / "behavior" / "trainer_state.json").write_text(json.dumps(payload))
-    ds = _make_dataset(stream_path=_stream_path_under(session_dir))
+    ds = _make_dataset(root_path=session_dir)
 
     with caplog.at_level(logging.WARNING):
         df = SessionMetadataProcessor(ds)._compute()
@@ -428,7 +417,7 @@ def test_trainer_state_schema_mismatch_falls_back_with_a_warning(tmp_path, caplo
 def test_trainer_state_schema_mismatch_raises_under_strict_parsing(tmp_path):
     session_dir = _session_dir(tmp_path)
     (session_dir / "behavior" / "trainer_state.json").write_text(json.dumps({"unexpected": "shape"}))
-    ds = _make_dataset(stream_path=_stream_path_under(session_dir))
+    ds = _make_dataset(root_path=session_dir)
 
     proc = SessionMetadataProcessor(ds, strict_parsing=True)
     with pytest.raises(DatasetProcessorError, match="does not validate"):
@@ -451,8 +440,8 @@ def test_write_parquet_forces_a_stable_type_regardless_of_curriculum_nullness(tm
     without_out, with_out = tmp_path / "without_out", tmp_path / "with_out"
     without_out.mkdir()
     with_out.mkdir()
-    SessionMetadataProcessor(_make_dataset(stream_path=_stream_path_under(without))).write_parquet(without_out)
-    SessionMetadataProcessor(_make_dataset(stream_path=_stream_path_under(with_curriculum))).write_parquet(with_out)
+    SessionMetadataProcessor(_make_dataset(root_path=without)).write_parquet(without_out)
+    SessionMetadataProcessor(_make_dataset(root_path=with_curriculum)).write_parquet(with_out)
 
     without_schema = pq.read_table(without_out / "session.parquet").schema
     with_schema = pq.read_table(with_out / "session.parquet").schema
@@ -485,7 +474,7 @@ def test_write_parquet_handles_a_trainer_state_arrow_cannot_infer(tmp_path):
     payload = _valid_trainer_state()
     payload["curriculum"]["graph"] = {"graph": {"0": [["curricula.stage_a_to_stage_b", 1]], "1": []}}
     (session_dir / "behavior" / "trainer_state.json").write_text(json.dumps(payload))
-    ds = _make_dataset_with_schemas(rig={"a": 1}, task_logic={"b": 2}, stream_path=_stream_path_under(session_dir))
+    ds = _make_dataset_with_schemas(rig={"a": 1}, task_logic={"b": 2}, root_path=session_dir)
     out = tmp_path / "out"
     out.mkdir()
 
@@ -502,7 +491,7 @@ def test_write_parquet_leaves_an_absent_trainer_state_null(tmp_path):
     import pyarrow.parquet as pq
 
     session_dir = _session_dir(tmp_path)
-    ds = _make_dataset_with_schemas(rig={"a": 1}, task_logic={"b": 2}, stream_path=_stream_path_under(session_dir))
+    ds = _make_dataset_with_schemas(rig={"a": 1}, task_logic={"b": 2}, root_path=session_dir)
     out = tmp_path / "out"
     out.mkdir()
 

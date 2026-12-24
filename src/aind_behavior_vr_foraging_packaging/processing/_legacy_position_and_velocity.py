@@ -1,11 +1,10 @@
 import logging
-import typing as ty
 
-import contraqctor.contract
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel
 
+from .._base import VrForagingDataset
 from ._position_and_velocity import PositionAndVelocityProcessor
 
 logger = logging.getLogger(__name__)
@@ -26,12 +25,11 @@ class LegacyPositionAndVelocityProcessor(PositionAndVelocityProcessor):
 
     def compute_position_and_velocity(
         self,
-        dataset: contraqctor.contract.Dataset,
+        dataset: VrForagingDataset,
         *,
         downsample_to_hz: float | None = 250.0,
     ) -> pd.DataFrame:
-        dataset.at("Behavior").at("InputSchemas").load_all()
-        rig_settings = dataset.at("Behavior").at("InputSchemas").at("Rig").load().data
+        rig_settings = dataset.metadata.rig.data
         rig_settings = rig_settings.model_dump() if isinstance(rig_settings, BaseModel) else rig_settings
 
         try:
@@ -56,7 +54,7 @@ class LegacyPositionAndVelocityProcessor(PositionAndVelocityProcessor):
 
     @staticmethod
     def compute_position_and_velocity_from_analog_data(
-        dataset: contraqctor.contract.Dataset,
+        dataset: VrForagingDataset,
         rig_config: dict,
     ) -> pd.DataFrame:
         """Compute position and velocity from HarpBehavior.AnalogData (v0.3 datasets).
@@ -78,11 +76,8 @@ class LegacyPositionAndVelocityProcessor(PositionAndVelocityProcessor):
         wheel_diameter, ppr, invert = _extract_legacy_treadmill_calibration(rig_config)
         converter = wheel_diameter * np.pi / ppr * (-1 if invert else 1)
 
-        analog_data = ty.cast(
-            pd.DataFrame,
-            dataset.at("Behavior").at("HarpBehavior").load().at("AnalogData").load().data,
-        )
-        encoder = analog_data[analog_data["MessageType"] == "EVENT"]["Encoder"].astype(float)
+        analog_data = dataset.behavior.harp_behavior.analog_data.data
+        encoder = analog_data[analog_data["message_type"] == "Event"]["encoder"].astype(float)
         # Counts are differential, so samples sharing a timestamp are summed rather than dropped.
         # Keeping duplicates would give dt == 0 and an infinite velocity.
         encoder = encoder.groupby(level=0, sort=False).sum()

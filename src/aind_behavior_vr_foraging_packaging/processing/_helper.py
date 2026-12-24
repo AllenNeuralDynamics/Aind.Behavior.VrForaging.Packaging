@@ -1,60 +1,70 @@
 import logging
 import typing as t
 
-import contraqctor
 import numpy as np
 import pandas as pd
+
+from .._base import VrForagingDataset
 
 logger = logging.getLogger(__name__)
 
 
-def parse_water_delivery(dataset: contraqctor.contract.Dataset) -> pd.Series:
+def bit_is_set(register_data: pd.DataFrame, mask: int) -> pd.Series:
+    """Whether *mask* is set in each sample of a bit-mask register's ``value`` column."""
+    # int(): pandas takes an IntFlag, which is iterable, for a sequence of values.
+    return (register_data["value"].astype(int) & int(mask)) != 0
+
+
+def parse_water_delivery(dataset: VrForagingDataset) -> pd.Series:
     """Hardware valve-open times (``HarpBehavior/OutputSet``, ``SupplyPort0`` writes)."""
-    water_delivery = dataset.at("Behavior").at("HarpBehavior").load().at("OutputSet").load().data
-    water_delivery = water_delivery[(water_delivery["MessageType"] == "WRITE") & (water_delivery["SupplyPort0"])][
-        "SupplyPort0"
-    ]
-    return water_delivery
+    harp_behavior = dataset.behavior.harp_behavior
+    output_set = harp_behavior.output_set.data
+    supply_port0 = bit_is_set(output_set, harp_behavior.device_module.DigitalOutputs.SUPPLY_PORT0)
+    return supply_port0[(output_set["message_type"] == "Write") & supply_port0]
 
 
-def parse_reward_metadata(dataset: contraqctor.contract.Dataset) -> pd.DataFrame:
+def parse_reward_metadata(dataset: VrForagingDataset) -> pd.DataFrame:
     """Automatic (contingent) reward deliveries (``SoftwareEvents/GiveReward``)."""
-    return dataset.at("Behavior").at("SoftwareEvents").at("GiveReward").load().data
+    return dataset.behavior.software_events.give_reward.data
 
 
-def session_start_time(dataset: contraqctor.contract.Dataset) -> float | None:
+def session_start_time(dataset: VrForagingDataset) -> float | None:
     """Harp time the session started: the ``StartSessionTime`` event, else the first ``RngSeed`` event.
 
     ``StartSessionTime`` is absent from older datasets; ``RngSeed`` is logged a few ms after it.
     Returns ``None`` when neither stream has data.
     """
-    for name in ("StartSessionTime", "RngSeed"):
-        try:
-            stream = dataset.at("Behavior").at("SoftwareEvents").at(name).load()
-        except (KeyError, FileNotFoundError):
+    software_events = dataset.behavior.software_events
+    for name in ("start_session_time", "rng_seed"):
+        # Not declared at all by the contracts of older datasets.
+        stream = getattr(software_events, name, None)
+        if stream is None:
             continue
-        if stream.has_data:
-            return float(stream.data.index.min())
+        try:
+            data = stream.data
+        except FileNotFoundError:
+            continue
+        return float(data.index.min())
     return None
 
 
-def parse_force_reward(dataset: contraqctor.contract.Dataset) -> pd.DataFrame:
+def parse_force_reward(dataset: VrForagingDataset) -> pd.DataFrame:
     """Forced/manual reward events (``SoftwareEvents/ForceGiveReward``).
 
-    Not a declared node at all in pre-0.6.0 schemas (``KeyError`` from ``.at()``); guarded the same
-    as a declared-but-missing file (``FileNotFoundError``), since either way there's no data to read.
+    Not declared at all in pre-0.6.0 contracts, and optional (absent) in later ones; either way
+    there is no data to read.
 
     Events before :func:`session_start_time` are dropped: until the acquisition fix in
     AllenNeuralDynamics/Aind.Behavior.VrForaging#604, ``ForceGiveReward`` was a ``BehaviorSubject``
     that logged one spurious event when the workflow started, with no valve opening behind it.
     """
+    stream = getattr(dataset.behavior.software_events, "force_give_reward", None)
+    if stream is None:
+        return pd.DataFrame(columns=["data"])
     try:
-        stream = dataset.at("Behavior").at("SoftwareEvents").at("ForceGiveReward").load()
-    except (KeyError, FileNotFoundError):
+        force_reward = stream.data
+    except FileNotFoundError:
         return pd.DataFrame(columns=["data"])
-    if not stream.has_data:
-        return pd.DataFrame(columns=["data"])
-    force_reward = stream.data
     start = session_start_time(dataset)
     if start is not None:
         force_reward = force_reward[force_reward.index >= start]
@@ -70,7 +80,7 @@ def nearest_positions(sorted_values: np.ndarray, query: np.ndarray) -> np.ndarra
     return np.where(use_left, left, right)
 
 
-def parse_manual_water_delivery(dataset: contraqctor.contract.Dataset) -> pd.DataFrame:
+def parse_manual_water_delivery(dataset: VrForagingDataset) -> pd.DataFrame:
     """Forced/manual reward events (``ForceGiveReward``), re-timestamped to their valve-open time.
 
     ``GiveReward`` deliveries claim their nearest valve open; each ``ForceGiveReward`` is then

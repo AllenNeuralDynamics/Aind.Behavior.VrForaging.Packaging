@@ -1,14 +1,18 @@
 """Tests for EventsProcessor."""
 
+import enum
 import typing as t
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import numpy as np
 import pandas as pd
 import pytest
+from contraqctor.contract import AbsentStreamError
 
 from aind_behavior_vr_foraging_packaging.processing._events import EventsProcessor
 from aind_behavior_vr_foraging_packaging.processing._helper import (
+    bit_is_set,
     nearest_positions,
     parse_force_reward,
     parse_manual_water_delivery,
@@ -23,77 +27,46 @@ def _make_processor(strict_parsing: bool = False) -> EventsProcessor:
     proc = EventsProcessor.__new__(EventsProcessor)
     proc._dataset = MagicMock()
     proc._dataset.version = "0.6.0"  # required by AbstractProcessor.compute() for dataset_version
+    proc._dataset.resolved_path = "missing-session"  # no task file: the contract version stands in
     proc._strict_parsing = strict_parsing
     return proc
 
 
+def _events_stream(index, data) -> SimpleNamespace:
+    return SimpleNamespace(data=pd.DataFrame({"data": data}, index=np.asarray(index, dtype=float)))
+
+
+class _AbsentStream:
+    """A declared optional stream whose file does not exist."""
+
+    @property
+    def data(self) -> t.NoReturn:
+        raise AbsentStreamError("ForceGiveReward.json")
+
+
+def _dataset_with_software_events(**streams) -> t.Any:
+    return SimpleNamespace(behavior=SimpleNamespace(software_events=SimpleNamespace(**streams)))
+
+
 def _make_force_reward_dataset(index, data, *, start_session_times=None, rng_seed_times=None):
-    """Dataset stub whose Behavior/SoftwareEvents/ForceGiveReward stream returns the given rows.
+    """Dataset stub whose ``behavior.software_events.force_give_reward`` stream holds the given rows.
 
-    ``StartSessionTime``/``RngSeed`` streams exist only when their times are given; otherwise they
-    are undeclared nodes, as in schemas without them.
+    ``start_session_time``/``rng_seed`` streams exist only when their times are given; otherwise they
+    are undeclared, as in contracts without them.
     """
-    streams = {"ForceGiveReward": (index, data)}
+    streams = {"force_give_reward": _events_stream(index, data)}
     if start_session_times is not None:
-        streams["StartSessionTime"] = (start_session_times, ["2026-01-01T00:00:00Z"] * len(start_session_times))
+        streams["start_session_time"] = _events_stream(
+            start_session_times, ["2026-01-01T00:00:00Z"] * len(start_session_times)
+        )
     if rng_seed_times is not None:
-        streams["RngSeed"] = (rng_seed_times, [0] * len(rng_seed_times))
-
-    class _Stream:
-        def __init__(self, df: pd.DataFrame) -> None:
-            self.data = df
-            self.has_data = not df.empty
-
-    class _Node:
-        def __init__(self, name: str) -> None:
-            self._name = name
-
-        def load(self) -> _Stream:
-            index, data = streams[self._name]
-            return _Stream(pd.DataFrame({"data": data}, index=np.asarray(index, dtype=float)))
-
-    class _SoftwareEvents:
-        def at(self, name: str) -> _Node:
-            if name not in streams:
-                raise KeyError(f"Stream with name: '{name}' not found in data streams.")
-            return _Node(name)
-
-    class _Behavior:
-        def at(self, name: str) -> _SoftwareEvents:
-            assert name == "SoftwareEvents"
-            return _SoftwareEvents()
-
-    class _Dataset:
-        def at(self, name: str) -> _Behavior:
-            assert name == "Behavior"
-            return _Behavior()
-
-    return _Dataset()
+        streams["rng_seed"] = _events_stream(rng_seed_times, [0] * len(rng_seed_times))
+    return _dataset_with_software_events(**streams)
 
 
-def _make_absent_stream_dataset():
-    """Dataset stub matching a pre-0.6.0 schema: ForceGiveReward isn't a declared node at all.
-
-    Verified against the real data contract: ``dataset.at("SoftwareEvents").at("ForceGiveReward")``
-    raises ``KeyError`` (not ``FileNotFoundError``) when the node was never registered for that
-    dataset version -- see ``contraqctor.contract.base._At.__call__``.
-    """
-
-    class _SoftwareEvents:
-        def at(self, name: str) -> t.NoReturn:
-            raise KeyError(f"Stream with name: '{name}' not found in data streams.")
-
-    class _Behavior:
-        def at(self, name: str) -> _SoftwareEvents:
-            assert name == "SoftwareEvents"
-            return _SoftwareEvents()
-
-    class _Dataset:
-        def at(self, name: str) -> _Behavior:
-            assert name == "Behavior"
-            return _Behavior()
-
-    return _Dataset()
+def _make_absent_stream_dataset() -> t.Any:
+    """Dataset stub matching a pre-0.6.0 contract: ``force_give_reward`` is not declared at all."""
+    return _dataset_with_software_events()
 
 
 # ---------------------------------------------------------------------------
@@ -114,12 +87,30 @@ class TestNearestPositions:
         assert nearest_positions(sorted_values, np.array([5.0])).tolist() == [0]
 
 
+class TestBitIsSet:
+    """Bit-mask registers are one integer ``value`` column, tested against the device's flag enum."""
+
+    def test_flag_member_selects_its_bit(self):
+        class _Outputs(enum.IntFlag):
+            DO0 = 0x01
+            SUPPLY_PORT0 = 0x08
+
+        data = pd.DataFrame({"value": [0x00, 0x08, 0x09, 0x01]})
+        assert bit_is_set(data, _Outputs.SUPPLY_PORT0).tolist() == [False, True, True, False]
+
+
 class TestParseForceReward:
     """The ForceGiveReward stream may be genuinely absent (pre-0.6.0) as well as empty or present."""
 
     def test_absent_node_returns_empty(self):
-        # KeyError from .at() -- the node isn't declared at all for this dataset version.
+        # The stream isn't declared at all by the contract of this dataset version.
         result = parse_force_reward(_make_absent_stream_dataset())
+        assert result.empty
+        assert list(result.columns) == ["data"]
+
+    def test_declared_but_absent_returns_empty(self):
+        # The stream is declared optional and its file does not exist.
+        result = parse_force_reward(_dataset_with_software_events(force_give_reward=_AbsentStream()))
         assert result.empty
         assert list(result.columns) == ["data"]
 

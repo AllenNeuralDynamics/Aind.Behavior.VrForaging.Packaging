@@ -13,9 +13,8 @@ from pathlib import Path
 
 import pandas as pd
 import semver
-from contraqctor.contract import Dataset
 
-from .._base import AbstractProcessor, session_root
+from .._base import AbstractProcessor, VrForagingDataset, session_root
 from ..processing import (
     EventsProcessor,
     LegacyPositionAndVelocityProcessor,
@@ -39,7 +38,7 @@ _LEGACY_VERSION_CUTOFF = semver.Version(major=0, minor=6, patch=0)
 
 
 def create_processors(
-    dataset: Dataset,
+    dataset: VrForagingDataset,
     *,
     strict_parsing: bool = False,
     include: Sequence[str] = (),
@@ -123,7 +122,7 @@ def filter_processors(
 
 
 def resolve_site_table_processor(
-    dataset: Dataset,
+    dataset: VrForagingDataset,
     *,
     strict_parsing: bool = False,
 ) -> SiteTableProcessor | LegacySiteTableProcessor:
@@ -134,7 +133,7 @@ def resolve_site_table_processor(
 
 
 def resolve_position_velocity_processor(
-    dataset: Dataset,
+    dataset: VrForagingDataset,
     *,
     sampling_rate_hz: float | None = 250.0,
     strict_parsing: bool = False,
@@ -146,7 +145,7 @@ def resolve_position_velocity_processor(
 
 
 def process_session(
-    dataset: Dataset | Path | str,
+    dataset: VrForagingDataset | Path | str,
     output_dir: Path | str = ".",
     *,
     strict_parsing: bool = False,
@@ -299,7 +298,7 @@ def process_session(
 
 
 def _write_nwb_zarr(
-    dataset: Dataset,
+    dataset: VrForagingDataset,
     root: Path,
     output_dir: Path,
     processors: Sequence[AbstractProcessor],

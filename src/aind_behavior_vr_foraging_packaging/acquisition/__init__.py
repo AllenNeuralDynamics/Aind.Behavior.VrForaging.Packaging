@@ -1,10 +1,11 @@
+import json
 import logging
 import typing as ty
 
 import contraqctor.contract as data_contract
 import pandas as pd
 
-from .._base import AbstractProcessor
+from .._base import AbstractProcessor, VrForagingDataset
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +13,7 @@ logger = logging.getLogger(__name__)
 class AcquisitionProcessor(AbstractProcessor):
     __output_name__ = "acquisition"
 
-    def __init__(self, dataset: data_contract.Dataset, *, strict_parsing: bool = False) -> None:
+    def __init__(self, dataset: VrForagingDataset, *, strict_parsing: bool = False) -> None:
         super().__init__(dataset, strict_parsing=strict_parsing)
 
     def _compute(self) -> pd.DataFrame:
@@ -23,10 +24,10 @@ class AcquisitionProcessor(AbstractProcessor):
         """
         _ = self._dataset.load_all(strict=False)
         frames = []
-        for stream in self._dataset.iter_all():
-            if stream.is_collection or stream.has_error:
-                if stream.is_collection:
-                    continue
+        for stream in self._dataset.walk():
+            if stream.is_absent or stream.is_collection:
+                continue
+            if stream.has_error:
                 logger.debug("Stream %s has error: %s", stream.name, stream.collect_errors())
                 if self._strict_parsing:
                     raise ValueError(f"Stream {stream.name} has error")
@@ -45,14 +46,13 @@ class AcquisitionProcessor(AbstractProcessor):
 
     def nwbize(self, nwb_file: ty.Any) -> ty.Any:
         """Add all acquisition streams as DynamicTables to *nwb_file*."""
-        import contraqctor.contract as data_contract
         import pynwb
 
         from .helper import clean_dataframe_for_nwb
 
         _ = self._dataset.load_all(strict=False)
-        for stream in self._dataset.iter_all():
-            if stream.is_collection:
+        for stream in self._dataset.walk():
+            if stream.is_absent or stream.is_collection:
                 err = stream.collect_errors()
                 if err:
                     logger.debug("Collection stream %s has errors: %s", stream.name, err)
@@ -85,6 +85,9 @@ class AcquisitionProcessor(AbstractProcessor):
                         description=stream.data.model_dump_json(),
                     )
                 )
+            elif isinstance(stream, data_contract.MetadataFile):
+                # The session, rig and task files: the raw JSON, valid against the model or not.
+                nwb_file.add_acquisition(pynwb.core.DynamicTable(name=name, description=json.dumps(stream.json)))
             else:
                 # A stream type nwbize() has not been taught to express: a known,
                 # nameable gap, so it is governed by strict_parsing.

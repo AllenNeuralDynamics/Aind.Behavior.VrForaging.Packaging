@@ -7,6 +7,7 @@ here could only drift from the schema, so the real ones are exercised against re
 sessions in ``tests/integration/test_datasets.py``.
 """
 
+import typing as ty
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -37,7 +38,7 @@ def _session(root: Path) -> NwbSession:
     """A session over an empty dataset (no raw streams needed) and a hand-built base file."""
     return NwbSession(
         root,
-        dataset=Dataset("EmptyDataset", version="0.0.0", data_streams=[]),
+        dataset=ty.cast(ty.Any, Dataset(root, name="EmptyDataset")),
         base_nwb_file=_base_nwb_file(),
     )
 

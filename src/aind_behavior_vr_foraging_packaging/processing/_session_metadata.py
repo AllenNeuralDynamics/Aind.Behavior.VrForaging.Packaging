@@ -12,10 +12,9 @@ if TYPE_CHECKING:
 
 import pandas as pd
 from aind_behavior_curriculum.trainer import TrainerState
-from contraqctor.contract import Dataset
 from pydantic import BaseModel, Json, ValidationError
 
-from .._base import AbstractProcessor, DatasetProcessorError, cached_frame, session_root
+from .._base import AbstractProcessor, DatasetProcessorError, VrForagingDataset, cached_frame, session_root
 from ..models import SessionMetadata
 
 logger = logging.getLogger(__name__)
@@ -44,7 +43,7 @@ class SessionMetadataProcessor(AbstractProcessor):
 
     def __init__(
         self,
-        dataset: Dataset,
+        dataset: VrForagingDataset,
         *,
         strict_parsing: bool = False,
         session_id: str | None = None,
@@ -103,8 +102,9 @@ class SessionMetadataProcessor(AbstractProcessor):
         return self._normalize(validated)
 
     def _load_input_schema(self, name: str) -> Any:
-        """Raw ``Behavior/InputSchemas/<name>`` payload: ``PydanticModel`` (current) or dict (legacy)."""
-        return self._dataset.at("Behavior").at("InputSchemas").at(name).load().data
+        """The dataset's ``metadata`` payload: a ``PydanticModel`` (current) or a dict (legacy)."""
+        metadata = self._dataset.metadata
+        return {"Session": metadata.session, "Rig": metadata.rig, "TaskLogic": metadata.task}[name].data
 
     @staticmethod
     def _normalize(payload: Any) -> dict[str, Any]:

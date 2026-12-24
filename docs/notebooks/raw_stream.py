@@ -4,7 +4,7 @@
 #     "marimo>=0.25.2",
 #     "polars>=1.0",
 #     "matplotlib>=3.8",
-#     "aind-behavior-vr-foraging[data]>=1.2.5",
+#     "aind-behavior-vr-foraging[data]>=1.5.0rc1,<2",
 # ]
 # ///
 
@@ -53,12 +53,12 @@ def _(OPTS, ROOT, SESSION_ID, pl):
     row = (
         pl.scan_parquet(f"{ROOT}/session.parquet", storage_options=OPTS)
         .filter(pl.col("session_id") == SESSION_ID)
-        .select("raw_s3_location", "data_contract_version")
+        .select("raw_s3_location", "dataset_version")
         .collect()
         .row(0, named=True)
     )
     asset = row["raw_s3_location"]
-    version = row["data_contract_version"]
+    version = row["dataset_version"]
     asset, version
     return asset, version
 
@@ -86,7 +86,8 @@ def _(mo):
 
         The contract knows where each stream's file is, so name the stream instead of typing the path.
         Nothing is read here: `dataset(".")` is a placeholder root and only the relative path is used.
-        The session's own `data_contract_version` selects the matching contract.
+        A placeholder root has no task file to infer the version from, so pass the session's own `dataset_version`
+        (not `data_contract_version`, which is the version of the library that packaged the session).
         """
     )
     return
@@ -95,9 +96,9 @@ def _(mo):
 @app.cell
 def _(OPTS, asset, dataset, is_stopped, pl, version):
     ds = dataset(".", version=version)
-    node = ds.at("Behavior").at("OperationControl").at("IsStopped")
+    node = ds.behavior.operation_control.is_stopped
 
-    stream = node.reader_params.path.as_posix()
+    stream = node.resolved_path.as_posix()
 
     is_stopped_contract = pl.read_csv(f"{asset}/{stream}", storage_options=OPTS)
     assert is_stopped_contract.equals(is_stopped), "contract path read a different file"
