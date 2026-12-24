@@ -1,17 +1,13 @@
+import json
 import logging
 import typing as ty
 
 import contraqctor.contract as data_contract
 import pandas as pd
-import pydantic
 
 from .._base import AbstractProcessor, VrForagingDataset
 
 logger = logging.getLogger(__name__)
-
-# Kept for backwards compatibility: before contraqctor 0.7 the session, rig and task files were
-# PydanticModel streams under Behavior/InputSchemas, and their NWB tables are still named that way.
-_NWB_LEGACY_METADATA_NAMES = {"session": "Session", "rig": "Rig", "task": "TaskLogic"}
 
 
 class AcquisitionProcessor(AbstractProcessor):
@@ -89,15 +85,10 @@ class AcquisitionProcessor(AbstractProcessor):
                         description=stream.data.model_dump_json(),
                     )
                 )
-            elif isinstance(stream, data_contract.MetadataFile) and isinstance(stream.data, pydantic.BaseModel):
-                # The session, rig and task files, written as the validated model (as before 0.7).
-                root = stream.resolved_name.split("::")[0]
-                legacy_name = f"{root}.Behavior.InputSchemas.{_NWB_LEGACY_METADATA_NAMES[stream.name]}"
-                nwb_file.add_acquisition(
-                    pynwb.core.DynamicTable(name=legacy_name, description=stream.data.model_dump_json())
-                )
+            elif isinstance(stream, data_contract.MetadataFile):
+                # The session, rig and task files: the raw JSON, valid against the model or not.
+                nwb_file.add_acquisition(pynwb.core.DynamicTable(name=name, description=json.dumps(stream.json)))
             else:
-                # Also untyped metadata (0.6 contracts read it as a raw dict), which main skipped too.
                 # A stream type nwbize() has not been taught to express: a known,
                 # nameable gap, so it is governed by strict_parsing.
                 msg = f"Stream {stream.name} has unsupported type {type(stream)}"
