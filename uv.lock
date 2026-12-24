@@ -49,11 +49,15 @@ wheels = [
 
 [[package]]
 name = "aind-behavior-vr-foraging"
-version = "1.4.3"
-source = { git = "https://github.com/AllenNeuralDynamics/Aind.Behavior.VrForaging?subdirectory=src%2Fpackages%2Faind_behavior_vr_foraging&rev=9732834518a61c0555e6360fc2383f2698cff14c#9732834518a61c0555e6360fc2383f2698cff14c" }
+version = "1.5.0rc1"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aind-behavior-services" },
     { name = "pydantic-settings" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e5/4a/d7292dcb4d25608e4986b34d2324d90c8166ce37568318ad8d11e6da16f2/aind_behavior_vr_foraging-1.5.0rc1.tar.gz", hash = "sha256:c86e471e811faf1b81c9ff259692e94f91ec7db6d2c9b70d7f0718c3b8c6290c", size = 25972, upload-time = "2026-12-24T10:07:49.236Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/aa/fb/438f8112da2433c71a0bd21f57c2185c8bd104a67de33fb2cd86eed0fe7c/aind_behavior_vr_foraging-1.5.0rc1-py3-none-any.whl", hash = "sha256:78ab446223e7b9bd75bdbbb97e5a89519fde3a599307b5760f78db10fe05218a", size = 37603, upload-time = "2026-12-24T10:07:47.089Z" },
 ]
 
 [package.optional-dependencies]
@@ -98,7 +102,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "aind-behavior-curriculum", specifier = ">=0.0.42" },
-    { name = "aind-behavior-vr-foraging", extras = ["data"], git = "https://github.com/AllenNeuralDynamics/Aind.Behavior.VrForaging?subdirectory=src%2Fpackages%2Faind_behavior_vr_foraging&rev=9732834518a61c0555e6360fc2383f2698cff14c" },
+    { name = "aind-behavior-vr-foraging", extras = ["data"], specifier = ">=1.5.0rc1,<2" },
     { name = "aind-nwb-utils", specifier = ">=0.2.9" },
     { name = "contraqctor", specifier = ">=0.7.1,<0.8" },
     { name = "hdmf-zarr" },

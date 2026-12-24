@@ -4,11 +4,8 @@
 #     "marimo>=0.25.2",
 #     "polars>=1.0",
 #     "matplotlib>=3.8",
-#     "aind-behavior-vr-foraging[data]>=1.5.0",
+#     "aind-behavior-vr-foraging[data]>=1.5.0rc1,<2",
 # ]
-#
-# [tool.uv.sources]
-# aind-behavior-vr-foraging = { git = "https://github.com/AllenNeuralDynamics/Aind.Behavior.VrForaging", subdirectory = "src/packages/aind_behavior_vr_foraging", rev = "9732834518a61c0555e6360fc2383f2698cff14c" }
 # ///
 
 import marimo
