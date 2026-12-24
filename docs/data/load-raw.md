@@ -21,7 +21,7 @@ Every stream and its file is listed in [Raw data contract](../reference/raw-data
 ## Find the asset
 
 The raw asset's location is the `raw_s3_location` column of `session.parquet`, read the same way as in [Load tables](load-tables.md#session-catalogue-and-sites).
-Read `data_contract_version` with it, which the [contract path](#without-hard-coding-the-path) below uses: it is the version of the data-contract library (`aind-behavior-vr-foraging`) that read the session when it was packaged. The version the session was acquired with is in `dataset_version`.
+Read `dataset_version` with it, the version the session was acquired with, which the [contract path](#without-hard-coding-the-path) below uses to pick the matching contract. (`data_contract_version` is a different thing: the version of the data-contract library, `aind-behavior-vr-foraging`, that read the session when it was packaged.)
 (`source_s3_location` points at the *processed* asset, which holds the tables, not the raw files.)
 
 === "Polars"
@@ -36,12 +36,12 @@ Read `data_contract_version` with it, which the [contract path](#without-hard-co
     row = (
         pl.scan_parquet(f"{ROOT}/session.parquet", storage_options=OPTS)
         .filter(pl.col("session_id") == SESSION_ID)
-        .select("raw_s3_location", "data_contract_version")
+        .select("raw_s3_location", "dataset_version")
         .collect()
         .row(0, named=True)
     )
     asset = row["raw_s3_location"]  # s3://aind-open-data/841312_2026-06-04_20-19-36
-    version = row["data_contract_version"]
+    version = row["dataset_version"]
     ```
 
 === "Pandas"
@@ -56,11 +56,11 @@ Read `data_contract_version` with it, which the [contract path](#without-hard-co
     row = pd.read_parquet(
         f"{ROOT}/session.parquet",
         storage_options=OPTS,
-        columns=["raw_s3_location", "data_contract_version"],
+        columns=["raw_s3_location", "dataset_version"],
         filters=[("session_id", "==", SESSION_ID)],
     ).iloc[0]
     asset = row["raw_s3_location"]  # s3://aind-open-data/841312_2026-06-04_20-19-36
-    version = row["data_contract_version"]
+    version = row["dataset_version"]
     ```
 
 ## Hard-code a stream
@@ -132,8 +132,8 @@ To browse the names, see [Raw streams](../processing/raw-streams.md#find-a-strea
 
 !!! note "Why pass the version"
     The contract is versioned: sessions acquired with an older data version can have different file names.
-    A placeholder root has no version to infer, so `dataset(".")` would silently use the installed package's contract.
-    `data_contract_version` is the version of the data-contract library that read the session when it was packaged, not the session's own data version, which is in `dataset_version`.
+    A placeholder root has no task file to infer the version from, so `dataset(".")` would silently use the latest contract.
+    Pass the session's own version, `dataset_version`; not `data_contract_version`, which is the version of the library that packaged the session.
 
 !!! tip "Not every stream is a CSV"
     The contract also records how each file is read (the stream's type and settings): CSV, binary harp registers, JSON and so on.

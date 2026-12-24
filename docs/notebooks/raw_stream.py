@@ -56,12 +56,12 @@ def _(OPTS, ROOT, SESSION_ID, pl):
     row = (
         pl.scan_parquet(f"{ROOT}/session.parquet", storage_options=OPTS)
         .filter(pl.col("session_id") == SESSION_ID)
-        .select("raw_s3_location", "data_contract_version")
+        .select("raw_s3_location", "dataset_version")
         .collect()
         .row(0, named=True)
     )
     asset = row["raw_s3_location"]
-    version = row["data_contract_version"]
+    version = row["dataset_version"]
     asset, version
     return asset, version
 
@@ -89,8 +89,8 @@ def _(mo):
 
         The contract knows where each stream's file is, so name the stream instead of typing the path.
         Nothing is read here: `dataset(".")` is a placeholder root and only the relative path is used.
-        `data_contract_version` is the version of the data-contract library that read the session when it was packaged;
-        the version the session was acquired with is in `dataset_version`.
+        A placeholder root has no task file to infer the version from, so pass the session's own `dataset_version`
+        (not `data_contract_version`, which is the version of the library that packaged the session).
         """
     )
     return
