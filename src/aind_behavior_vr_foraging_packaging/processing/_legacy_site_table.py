@@ -145,7 +145,7 @@ class LegacySiteTableProcessor(SiteTableProcessor):
             expanded = pd.json_normalize(patches_state_at_reward["data"])
             expanded.index = patches_state_at_reward.index
             return patches_state_at_reward.join(expanded)
-        except (KeyError, FileNotFoundError):
+        except (KeyError, FileNotFoundError, AttributeError):  # AttributeError: no treadmill in 0.7 contracts
             pass
 
         # Fall back to separate streams present in 0.3.x – 0.5.x.
@@ -266,7 +266,7 @@ class LegacySiteTableProcessor(SiteTableProcessor):
         try:
             d = dataset.behavior.harp_treadmill.brake_current_set_point.data
             return d.loc[d["message_type"] == "Write", "value"]
-        except (KeyError, FileNotFoundError):
+        except (KeyError, FileNotFoundError, AttributeError):  # AttributeError: no treadmill in 0.7 contracts
             logger.info("HarpTreadmill not found; friction will default to 0 for all sites.")
             return pd.Series(dtype=float)
 
