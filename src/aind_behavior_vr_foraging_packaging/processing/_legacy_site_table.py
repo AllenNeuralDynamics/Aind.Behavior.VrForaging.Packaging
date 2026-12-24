@@ -7,7 +7,7 @@ import semver
 from pydantic import BaseModel
 
 from .._base import AbstractProcessor, DatasetProcessorError, VrForagingDataset
-from ._helper import PWM_DO_BITS, bit_is_set
+from ._helper import bit_is_set, register_flags
 from ._site_table import SiteTableProcessor
 
 logger = logging.getLogger(__name__)
@@ -83,9 +83,11 @@ class LegacySiteTableProcessor(SiteTableProcessor):
         # The choice-cue speaker channel shifted between rig generations:
         # v0.3 used PwmDO1, v0.4+ used PwmDO2. Detect the active port dynamically
         # rather than hardcoding, so we handle both without a version branch.
-        pwm = dataset.behavior.harp_behavior.pwm_start.data
+        harp_behavior = dataset.behavior.harp_behavior
+        pwm = harp_behavior.pwm_start.data
         writes = pwm[pwm["message_type"] == "Write"]
-        active_cols = [c for c, mask in PWM_DO_BITS.items() if bit_is_set(writes, mask).any()]
+        pwm_outputs = register_flags(harp_behavior, "PwmStart")
+        active_cols = [flag for flag in pwm_outputs if bit_is_set(writes, flag).any()]
         if not active_cols:
             logger.warning("No active PwmDO channel found in PwmStart; choice cue times will be NaN.")
             return writes.iloc[:0]  # empty DataFrame with same columns
@@ -93,7 +95,7 @@ class LegacySiteTableProcessor(SiteTableProcessor):
             logger.warning("Multiple active PwmDO channels found (%s); using %s.", active_cols, active_cols[0])
         col = active_cols[0]
         logger.debug("Using %s as choice-cue channel.", col)
-        return writes[bit_is_set(writes, PWM_DO_BITS[col])]
+        return writes[bit_is_set(writes, col)]
 
     def _select_choice_feedback(
         self,

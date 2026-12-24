@@ -1,3 +1,4 @@
+import enum
 import logging
 import typing as t
 
@@ -8,23 +9,29 @@ from .._base import VrForagingDataset
 
 logger = logging.getLogger(__name__)
 
-# Bits of the Harp bit-mask registers read here. contraqctor 0.7 keeps a bit-mask register as a
-# single integer ``value`` column, so flags are tested with bitwise operators.
-SUPPLY_PORT0 = 0x08  # Behavior OutputSet
-PWM_DO_BITS = {"PWM_DO0": 0x01, "PWM_DO1": 0x02, "PWM_DO2": 0x04, "PWM_DO3": 0x08}  # Behavior PwmStart
-END_VALVE0 = 0x10  # Olfactometer EndValveState
-LICK_CHANNEL0 = 0x01  # Lickometer LickState
+
+def register_flags(device: t.Any, register: str) -> type[enum.IntFlag]:
+    """The flag enum of a Harp bit-mask register, as the device's ``device.yml`` declares it.
+
+    contraqctor 0.7 keeps a bit-mask register as a single integer ``value`` column. The device
+    module built from the session's ``device.yml`` holds the register's mask (``maskType``) as an
+    ``IntFlag``, so flags are tested with bitwise operators against its members.
+    """
+    mask = device.device_schema.registers[register].maskType
+    return getattr(device.device_module, mask.root)
 
 
 def bit_is_set(register_data: pd.DataFrame, mask: int) -> pd.Series:
     """Whether *mask* is set in each sample of a bit-mask register's ``value`` column."""
-    return (register_data["value"].astype(int) & mask) != 0
+    # int(): pandas takes an IntFlag, which is iterable, for a sequence of values.
+    return (register_data["value"].astype(int) & int(mask)) != 0
 
 
 def parse_water_delivery(dataset: VrForagingDataset) -> pd.Series:
     """Hardware valve-open times (``HarpBehavior/OutputSet``, ``SupplyPort0`` writes)."""
-    output_set = dataset.behavior.harp_behavior.output_set.data
-    supply_port0 = bit_is_set(output_set, SUPPLY_PORT0)
+    harp_behavior = dataset.behavior.harp_behavior
+    output_set = harp_behavior.output_set.data
+    supply_port0 = bit_is_set(output_set, register_flags(harp_behavior, "OutputSet")["SUPPLY_PORT0"])
     return supply_port0[(output_set["message_type"] == "Write") & supply_port0].rename("SupplyPort0")
 
 

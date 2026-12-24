@@ -1,5 +1,6 @@
 """Tests for EventsProcessor."""
 
+import enum
 import typing as t
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -11,6 +12,7 @@ from contraqctor.contract import AbsentStreamError
 
 from aind_behavior_vr_foraging_packaging.processing._events import EventsProcessor
 from aind_behavior_vr_foraging_packaging.processing._helper import (
+    bit_is_set,
     nearest_positions,
     parse_force_reward,
     parse_manual_water_delivery,
@@ -83,6 +85,18 @@ class TestNearestPositions:
     def test_tie_breaks_toward_earlier(self):
         sorted_values = np.array([0.0, 10.0])
         assert nearest_positions(sorted_values, np.array([5.0])).tolist() == [0]
+
+
+class TestBitIsSet:
+    """Bit-mask registers are one integer ``value`` column, tested against the device's flag enum."""
+
+    def test_flag_member_selects_its_bit(self):
+        class _Outputs(enum.IntFlag):
+            DO0 = 0x01
+            SUPPLY_PORT0 = 0x08
+
+        data = pd.DataFrame({"value": [0x00, 0x08, 0x09, 0x01]})
+        assert bit_is_set(data, _Outputs.SUPPLY_PORT0).tolist() == [False, True, True, False]
 
 
 class TestParseForceReward:

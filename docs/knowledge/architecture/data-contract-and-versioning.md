@@ -42,7 +42,9 @@ Streams a contract version does not declare are reached by name instead
 Harp registers carry a `message_type` column (`"Write"` / `"Event"` / `"Read"`);
 processors filter on it. Payload columns are snake_case, and a bit-mask
 register is a single integer `value` column: flags are tested with bitwise
-operators (`_helper.bit_is_set` and the masks next to it). Software-event payloads live in a `data` column (dicts, often
+operators (`_helper.bit_is_set`) against the register's flag enum from the
+session's `device.yml` (`_helper.register_flags`, via the public
+`HarpDevice.device_schema` and `device_module`). Software-event payloads live in a `data` column (dicts, often
 `pd.json_normalize`d). All streams are indexed by **harp time in seconds**,
 and every processor's output frame carries that index under the name
 `"timestamp"` — see [continuous-and-event-streams.md](continuous-and-event-streams.md#the-shared-index-convention)

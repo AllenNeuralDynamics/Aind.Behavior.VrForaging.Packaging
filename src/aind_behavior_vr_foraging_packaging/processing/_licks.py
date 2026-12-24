@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from .._base import AbstractProcessor, VrForagingDataset, cached_frame
-from ._helper import LICK_CHANNEL0, bit_is_set
+from ._helper import bit_is_set, register_flags
 
 logger = logging.getLogger(__name__)
 
@@ -68,9 +68,11 @@ class LicksProcessor(AbstractProcessor):
             (seconds), where ``True`` marks a lick onset and ``False`` a lick
             offset.
         """
-        data = dataset.behavior.harp_lickometer.lick_state.data
+        harp_lickometer = dataset.behavior.harp_lickometer
+        data = harp_lickometer.lick_state.data
         data = data[data["message_type"] == "Event"]
-        return self._lick_onsets_from_state(bit_is_set(data, LICK_CHANNEL0), self._refractory_period_s)
+        channel0 = register_flags(harp_lickometer, "LickState")["CHANNEL0"]
+        return self._lick_onsets_from_state(bit_is_set(data, channel0), self._refractory_period_s)
 
     @staticmethod
     def _lick_onsets_from_state(lick_state: pd.Series, refractory_period_s: float | None) -> pd.Series:
