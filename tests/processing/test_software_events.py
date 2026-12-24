@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pandas as pd
 import pytest
 
-from aind_behavior_vr_foraging_packaging.processing._software_events import SoftwareEventsProcessor
+from aind_behavior_vr_foraging_packaging.processing._software_events import SoftwareEventsProcessor, _nwb_table_name
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -159,3 +159,18 @@ class TestSoftwareEventsCompute:
                 proc.compute()
         else:
             assert proc.compute().empty
+
+
+class TestNwbTableNames:
+    """The updater tables keep their pre-UpdaterEvents NWB names, for backwards compatibility."""
+
+    @pytest.mark.parametrize(
+        "event", ["UpdaterStopDurationOffset", "UpdaterStopVelocityThreshold", "UpdaterRewardDelayOffset"]
+    )
+    def test_updater_tables_keep_their_software_events_names(self, event):
+        name = _nwb_table_name(f"VrForagingDataset::Behavior::UpdaterEvents::{event}")
+        assert name == f"VrForagingDataset.Behavior.SoftwareEvents.{event}"
+
+    def test_other_streams_keep_their_resolved_name(self):
+        name = _nwb_table_name("VrForagingDataset::Behavior::SoftwareEvents::ActiveSite")
+        assert name == "VrForagingDataset.Behavior.SoftwareEvents.ActiveSite"

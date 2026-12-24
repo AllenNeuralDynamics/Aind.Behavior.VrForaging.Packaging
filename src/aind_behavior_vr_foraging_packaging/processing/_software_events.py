@@ -9,6 +9,21 @@ from .._base import AbstractProcessor, cached_frame
 logger = logging.getLogger(__name__)
 
 
+# Kept for backwards compatibility: newer contracts moved the updater events from SoftwareEvents
+# into their own UpdaterEvents collection, but their NWB tables keep the names they always had.
+_NWB_LEGACY_NAMES = {
+    "Behavior::UpdaterEvents::UpdaterStopDurationOffset": "Behavior::SoftwareEvents::UpdaterStopDurationOffset",
+    "Behavior::UpdaterEvents::UpdaterStopVelocityThreshold": "Behavior::SoftwareEvents::UpdaterStopVelocityThreshold",
+    "Behavior::UpdaterEvents::UpdaterRewardDelayOffset": "Behavior::SoftwareEvents::UpdaterRewardDelayOffset",
+}
+
+
+def _nwb_table_name(resolved_name: str) -> str:
+    """NWB acquisition table name of a software event stream: its resolved name, joined with dots."""
+    root, _, path = resolved_name.partition("::")
+    return f"{root}::{_NWB_LEGACY_NAMES.get(path, path)}".replace("::", ".")
+
+
 class SoftwareEventsProcessor(AbstractProcessor):
     """Events logged by the task software, one row per event.
 
@@ -120,7 +135,7 @@ class SoftwareEventsProcessor(AbstractProcessor):
             if not isinstance(stream, _dc.json.SoftwareEvents):
                 continue
 
-            name = stream.resolved_name.replace("::", ".")
+            name = _nwb_table_name(stream.resolved_name)
             df = ty.cast(pd.DataFrame, stream.data).copy()
             if df.empty:
                 continue
