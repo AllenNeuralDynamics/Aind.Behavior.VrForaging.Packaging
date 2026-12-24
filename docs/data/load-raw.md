@@ -21,7 +21,7 @@ Every stream and its file is listed in [Raw data contract](../reference/raw-data
 ## Find the asset
 
 The raw asset's location is the `raw_s3_location` column of `session.parquet`, read the same way as in [Load tables](load-tables.md#session-catalogue-and-sites).
-Read `data_contract_version` with it: it names the data version the session was acquired with, which the [contract path](#without-hard-coding-the-path) below needs.
+Read `data_contract_version` with it, which the [contract path](#without-hard-coding-the-path) below uses: it is the version of the data-contract library (`aind-behavior-vr-foraging`) that read the session when it was packaged. The version the session was acquired with is in `dataset_version`.
 (`source_s3_location` points at the *processed* asset, which holds the tables, not the raw files.)
 
 === "Polars"
@@ -133,7 +133,7 @@ To browse the names, see [Raw streams](../processing/raw-streams.md#find-a-strea
 !!! note "Why pass the version"
     The contract is versioned: sessions acquired with an older data version can have different file names.
     A placeholder root has no version to infer, so `dataset(".")` would silently use the installed package's contract.
-    Passing the session's own `data_contract_version` makes the path match the files that session has.
+    `data_contract_version` is the version of the data-contract library that read the session when it was packaged, not the session's own data version, which is in `dataset_version`.
 
 !!! tip "Not every stream is a CSV"
     The contract also records how each file is read (the stream's type and settings): CSV, binary harp registers, JSON and so on.

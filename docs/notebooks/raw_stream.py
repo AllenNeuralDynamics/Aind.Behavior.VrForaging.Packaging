@@ -89,7 +89,8 @@ def _(mo):
 
         The contract knows where each stream's file is, so name the stream instead of typing the path.
         Nothing is read here: `dataset(".")` is a placeholder root and only the relative path is used.
-        The session's own `data_contract_version` selects the matching contract.
+        `data_contract_version` is the version of the data-contract library that read the session when it was packaged;
+        the version the session was acquired with is in `dataset_version`.
         """
     )
     return
