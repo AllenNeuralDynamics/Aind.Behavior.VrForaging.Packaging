@@ -7,7 +7,7 @@ import semver
 from pydantic import BaseModel
 
 from .._base import AbstractProcessor, DatasetProcessorError, VrForagingDataset
-from ._helper import bit_is_set, register_flags
+from ._helper import bit_is_set
 from ._site_table import SiteTableProcessor
 
 logger = logging.getLogger(__name__)
@@ -86,7 +86,7 @@ class LegacySiteTableProcessor(SiteTableProcessor):
         harp_behavior = dataset.behavior.harp_behavior
         pwm = harp_behavior.pwm_start.data
         writes = pwm[pwm["message_type"] == "Write"]
-        pwm_outputs = register_flags(harp_behavior, "PwmStart")
+        pwm_outputs = harp_behavior.device_module.PwmOutputs
         active_cols = [flag for flag in pwm_outputs if bit_is_set(writes, flag).any()]
         if not active_cols:
             logger.warning("No active PwmDO channel found in PwmStart; choice cue times will be NaN.")

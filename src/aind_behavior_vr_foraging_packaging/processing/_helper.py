@@ -1,4 +1,3 @@
-import enum
 import logging
 import typing as t
 
@@ -8,17 +7,6 @@ import pandas as pd
 from .._base import VrForagingDataset
 
 logger = logging.getLogger(__name__)
-
-
-def register_flags(device: t.Any, register: str) -> type[enum.IntFlag]:
-    """The flag enum of a Harp bit-mask register, as the device's ``device.yml`` declares it.
-
-    contraqctor 0.7 keeps a bit-mask register as a single integer ``value`` column. The device
-    module built from the session's ``device.yml`` holds the register's mask (``maskType``) as an
-    ``IntFlag``, so flags are tested with bitwise operators against its members.
-    """
-    mask = device.device_schema.registers[register].maskType
-    return getattr(device.device_module, mask.root)
 
 
 def bit_is_set(register_data: pd.DataFrame, mask: int) -> pd.Series:
@@ -31,7 +19,7 @@ def parse_water_delivery(dataset: VrForagingDataset) -> pd.Series:
     """Hardware valve-open times (``HarpBehavior/OutputSet``, ``SupplyPort0`` writes)."""
     harp_behavior = dataset.behavior.harp_behavior
     output_set = harp_behavior.output_set.data
-    supply_port0 = bit_is_set(output_set, register_flags(harp_behavior, "OutputSet")["SUPPLY_PORT0"])
+    supply_port0 = bit_is_set(output_set, harp_behavior.device_module.DigitalOutputs.SUPPLY_PORT0)
     return supply_port0[(output_set["message_type"] == "Write") & supply_port0].rename("SupplyPort0")
 
 

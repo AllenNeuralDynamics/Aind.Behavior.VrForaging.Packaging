@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from .._base import AbstractProcessor, VrForagingDataset, cached_frame
-from ._helper import bit_is_set, register_flags
+from ._helper import bit_is_set
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ class LicksProcessor(AbstractProcessor):
         harp_lickometer = dataset.behavior.harp_lickometer
         data = harp_lickometer.lick_state.data
         data = data[data["message_type"] == "Event"]
-        channel0 = register_flags(harp_lickometer, "LickState")["CHANNEL0"]
+        channel0 = harp_lickometer.device_module.LickChannels.CHANNEL0
         return self._lick_onsets_from_state(bit_is_set(data, channel0), self._refractory_period_s)
 
     @staticmethod

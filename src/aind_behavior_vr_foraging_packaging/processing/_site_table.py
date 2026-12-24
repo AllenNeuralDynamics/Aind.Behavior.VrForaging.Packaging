@@ -15,7 +15,6 @@ from ._helper import (
     parse_manual_water_delivery,
     parse_reward_metadata,
     parse_water_delivery,
-    register_flags,
     slice_by_index,
 )
 from ._position_and_velocity import PositionAndVelocityProcessor
@@ -55,7 +54,7 @@ class SiteTableProcessor(AbstractProcessor):
     @staticmethod
     def _parse_speaker_choice_feedback(dataset: CurrentVrForagingDataset) -> pd.DataFrame:
         harp_behavior = dataset.behavior.harp_behavior
-        pwm_do2 = register_flags(harp_behavior, "PwmStart")["PWM_DO2"]
+        pwm_do2 = harp_behavior.device_module.PwmOutputs.PWM_DO2
         speaker_choice = harp_behavior.pwm_start.data
         speaker_choice = speaker_choice[
             (speaker_choice["message_type"] == "Write") & bit_is_set(speaker_choice, pwm_do2)
@@ -66,7 +65,7 @@ class SiteTableProcessor(AbstractProcessor):
     def _parse_odor_onset(dataset: CurrentVrForagingDataset) -> pd.Series:
         harp_olfactometer = dataset.behavior.harp_olfactometer
         end_valve_state = harp_olfactometer.end_valve_state.data
-        end_valve0 = register_flags(harp_olfactometer, "EndValveState")["END_VALVE0"]
+        end_valve0 = harp_olfactometer.device_module.EndValves.END_VALVE0
         odor_onset = bit_is_set(end_valve_state, end_valve0)[end_valve_state["message_type"] == "Write"]
         odor_onset = odor_onset[(odor_onset) & (~odor_onset.shift(1, fill_value=False))]
         return odor_onset
