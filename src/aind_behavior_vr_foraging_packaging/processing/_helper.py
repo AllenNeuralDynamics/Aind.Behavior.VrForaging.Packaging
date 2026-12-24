@@ -20,7 +20,7 @@ def parse_water_delivery(dataset: VrForagingDataset) -> pd.Series:
     harp_behavior = dataset.behavior.harp_behavior
     output_set = harp_behavior.output_set.data
     supply_port0 = bit_is_set(output_set, harp_behavior.device_module.DigitalOutputs.SUPPLY_PORT0)
-    return supply_port0[(output_set["message_type"] == "Write") & supply_port0].rename("SupplyPort0")
+    return supply_port0[(output_set["message_type"] == "Write") & supply_port0]
 
 
 def parse_reward_metadata(dataset: VrForagingDataset) -> pd.DataFrame:
