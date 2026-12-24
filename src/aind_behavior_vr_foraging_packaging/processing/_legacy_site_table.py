@@ -263,12 +263,13 @@ class LegacySiteTableProcessor(SiteTableProcessor):
 
     @staticmethod
     def _parse_friction(dataset: VrForagingDataset) -> pd.Series:  # type: ignore[override]
-        try:
-            d = dataset.behavior.harp_treadmill.brake_current_set_point.data
-            return d.loc[d["message_type"] == "Write", "value"]
-        except (KeyError, FileNotFoundError, AttributeError):  # AttributeError: no treadmill in 0.7 contracts
+        # Early sessions had no treadmill: the device is not declared, or declared but absent.
+        treadmill = getattr(dataset.behavior, "harp_treadmill", None)
+        if treadmill is None or treadmill.load().is_absent:
             logger.info("HarpTreadmill not found; friction will default to 0 for all sites.")
             return pd.Series(dtype=float)
+        d = treadmill.brake_current_set_point.data
+        return d.loc[d["message_type"] == "Write", "value"]
 
     @staticmethod
     def _parse_is_stopped(dataset: VrForagingDataset) -> None:  # type: ignore[override]
